@@ -51,6 +51,74 @@ def hdmi_audio_device(drm="/sys/class/drm"):
     return None
 
 
+def _pick_mode(modes, fps):
+    """Kies de 1080p-stand (of de huidige resolutie) waarvan de verversing het best bij de video past.
+
+    modes: [(breedte, hoogte, hz)]. 25/50 fps -> 50 Hz, 23.976/24 -> 24 (of 50/60 als 24 ontbreekt),
+    29.97/30/59.94/60 -> 60. Geeft (b, h, hz) of None.
+    """
+    if not fps or fps <= 0 or not modes:
+        return None
+    pref = [m for m in modes if (m[0], m[1]) == (1920, 1080)] or modes
+    ok = []
+    for m in pref:
+        ratio = m[2] / fps
+        mult = round(ratio)
+        if 1 <= mult <= 3 and abs(ratio - mult) / mult < 0.002:  # elk beeld even lang in beeld
+            ok.append(m)
+    if not ok:
+        return None
+    high = [m for m in ok if m[2] >= 47]  # 50/60 Hz liever dan 25/30 Hz (menu's blijven soepel)
+    if high:
+        return min(high, key=lambda m: (abs(m[2] / fps - round(m[2] / fps)), m[2]))
+    return min(ok, key=lambda m: (abs(m[2] / fps - round(m[2] / fps)), -m[2]))
+
+
+def _wlr_outputs():
+    """Leest 'wlr-randr' uit: {uitgang: {"modes": [(b, h, hz)], "current": (b, h, hz)}}."""
+    try:
+        out = subprocess.run(["wlr-randr"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    res, cur = {}, None
+    for line in out.splitlines():
+        if line and not line[0].isspace():
+            cur = line.split()[0]
+            res[cur] = {"modes": [], "current": None, "enabled": True}
+            continue
+        t = line.strip()
+        if cur and t.startswith("Enabled:"):
+            res[cur]["enabled"] = t.endswith("yes")
+        if cur and " px, " in t and "Hz" in t:
+            try:
+                wh, rest = t.split(" px, ", 1)
+                w, h = (int(x) for x in wh.split("x"))
+                hz = float(rest.split(" Hz")[0])
+            except ValueError:
+                continue
+            res[cur]["modes"].append((w, h, hz))
+            if "current" in rest:
+                res[cur]["current"] = (w, h, hz)
+    return {k: v for k, v in res.items() if v["enabled"] and v["modes"]}
+
+
+def match_refresh(fps):
+    """Zet het scherm op een verversing die bij de video past (tegen schokkerig beeld)."""
+    if os.environ.get("IPTV_REFRESH_SWITCH", "1").lower() in ("0", "uit", "off", "no"):
+        return
+    for name, o in _wlr_outputs().items():
+        m = _pick_mode(o["modes"], fps)
+        cur = o["current"]
+        if not m or (cur and cur[:2] == m[:2] and abs(cur[2] - m[2]) < 0.01):
+            continue
+        log.info("Scherm %s naar %dx%d@%.3f Hz voor %.3f fps", name, m[0], m[1], m[2], fps)
+        try:
+            subprocess.run(["wlr-randr", "--output", name, "--mode", f"{m[0]}x{m[1]}@{m[2]:.6f}Hz"],
+                           capture_output=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
 def _langs(codes):
     out = []
     for c in codes or []:
@@ -322,7 +390,7 @@ class Player:
         if not s:
             return
         try:
-            for i, prop in enumerate(("time-pos", "duration")):
+            for i, prop in enumerate(("time-pos", "duration", "container-fps")):
                 s.sendall((json.dumps({"command": ["observe_property", i + 1, prop]}) + "\n").encode())
             buf = b""
             while proc.poll() is None:
@@ -354,6 +422,11 @@ class Player:
                 self.position = float(msg["data"])
             elif msg.get("name") == "duration" and msg.get("data") is not None:
                 self.duration = float(msg["data"])
+            elif msg.get("name") == "container-fps" and msg.get("data"):
+                fps = float(msg["data"])
+                if abs(fps - getattr(self, "_fps", 0)) > 0.01:
+                    self._fps = fps
+                    threading.Thread(target=match_refresh, args=(fps,), daemon=True).start()
         elif ev == "client-message":
             args = msg.get("args") or []
             if args[:2] == ["zap", "next"]:

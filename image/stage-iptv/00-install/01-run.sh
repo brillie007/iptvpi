@@ -49,10 +49,10 @@ cat > "${ROOTFS_DIR}/etc/systemd/journald.conf.d/iptv.conf" <<EOF
 SystemMaxUse=64M
 EOF
 
-echo "== Rustig opstarten op 1080p"
+echo "== Rustig opstarten op 1080p, 50 Hz (Europese tv; de player past dit per video aan)"
 CMDLINE="${ROOTFS_DIR}/boot/firmware/cmdline.txt"
 if ! grep -q "video=HDMI-A-1" "$CMDLINE"; then
-	sed -i '1 s/$/ video=HDMI-A-1:1920x1080@60 quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0/' "$CMDLINE"
+	sed -i '1 s/$/ video=HDMI-A-1:1920x1080@50 video=HDMI-A-2:1920x1080@50 quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0/' "$CMDLINE"
 fi
 printf '\n# IPTVPi\ndisable_splash=1\n' >> "${ROOTFS_DIR}/boot/firmware/config.txt"
 
