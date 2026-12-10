@@ -29,6 +29,28 @@ LANG_ALIASES = {
 }
 
 
+def hdmi_audio_device(drm="/sys/class/drm"):
+    """ALSA-apparaat van de HDMI-poort waar de tv echt aan hangt (Pi 5: vc4hdmi0/1).
+
+    Leest /sys/class/drm/*-HDMI-A-1|2/status; HDMI-A-1 = poort 0 (naast de voeding).
+    Geeft None als niets gevonden wordt: dan geldt mpv.conf.
+    """
+    try:
+        names = sorted(os.listdir(drm))
+    except OSError:
+        return None
+    for n in names:
+        for port in (1, 2):
+            if n.endswith(f"-HDMI-A-{port}"):
+                try:
+                    with open(os.path.join(drm, n, "status")) as f:
+                        if f.read().strip() == "connected":
+                            return f"alsa/hdmi:CARD=vc4hdmi{port - 1},DEV=0"
+                except OSError:
+                    pass
+    return None
+
+
 def _langs(codes):
     out = []
     for c in codes or []:
@@ -135,6 +157,9 @@ class Player:
              f"--alang={_langs(s.get('audio_languages'))}",
              f"--sid={'auto' if s.get('subtitles_enabled', True) else 'no'}",
              f"--sub-font-size={int(s.get('subtitle_size', 46))}"]
+        dev = hdmi_audio_device()
+        if dev:
+            a.append(f"--audio-device={dev}")
         if stream.get("user_agent"):
             a.append(f"--user-agent={stream['user_agent']}")
         hdrs = [f"{k}: {v}" for k, v in (stream.get("headers") or {}).items()]
