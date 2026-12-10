@@ -1,0 +1,85 @@
+# Bouwt het kant-en-klare Raspberry Pi 5-image en publiceert het als GitHub Release.
+#
+# Nieuwe versie uitbrengen:  git tag v0.2.1 && git push --tags
+# (of in GitHub: Actions -> "Image bouwen" -> Run workflow, voor een testbuild)
+#
+# Instellingen (repo -> Settings -> Secrets and variables -> Actions):
+#   Variabele PORTAL_URL   = adres van je portaal (bijv. https://tv.jouwdomein.nl)  [optioneel]
+#   Secret    PI_PASSWORD  = wachtwoord van gebruiker 'beheer' voor SSH             [aanbevolen]
+name: Image bouwen
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versie en adressen bepalen
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="$(cat VERSION)-test.${GITHUB_RUN_NUMBER}"; fi
+          echo "V=$V" >> "$GITHUB_ENV"
+          echo "UPDATE_URL=https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json" >> "$GITHUB_ENV"
+          echo "PKG_URL=https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/iptv-app-$V.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Testen
+        run: python3 tests/test_backend.py
+
+      - name: Bestanden klaarzetten
+        run: |
+          chmod +x image/stage-iptv/prerun.sh image/stage-iptv/00-install/01-run.sh image/system/*.sh deploy/*.sh
+          bash image/prepare.sh "$V" "${{ vars.PORTAL_URL }}" "$UPDATE_URL" "$PKG_URL"
+
+      - name: Image bouwen (pi-gen, duurt 30-60 minuten)
+        id: build
+        uses: usimd/pi-gen-action@v1
+        with:
+          image-name: iptvpi-${{ env.V }}
+          release: trixie
+          pi-gen-version: arm64
+          stage-list: stage0 stage1 stage2 ./image/stage-iptv
+          hostname: iptvpi
+          username: beheer
+          password: ${{ secrets.PI_PASSWORD || 'iptvpi' }}
+          disable-first-boot-user-rename: 1
+          locale: nl_NL.UTF-8
+          timezone: Europe/Amsterdam
+          keyboard-keymap: us
+          keyboard-layout: English (US)
+          wpa-country: NL
+          enable-ssh: 0
+          enable-cloud-init: 0
+          compression: xz
+          export-last-stage-only: true
+          increase-runner-disk-size: true
+
+      - name: Publiceren als release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: IPTVPi ${{ env.V }}
+          body: |
+            **Installeren:** download `iptvpi-${{ env.V }}…img.xz` en flash het met Raspberry Pi Imager
+            (kies "Use custom"). Zet daarna eventueel je wifi in `iptv-config.txt` op de SD-kaart.
+
+            Pi's die al draaien werken zichzelf 's nachts automatisch bij.
+          files: |
+            ${{ steps.build.outputs.image-path }}
+            dist/iptv-app-${{ env.V }}.tar.gz
+            dist/latest.json
+
+      - name: Testbuild bewaren
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: iptvpi-${{ env.V }}
+          path: ${{ steps.build.outputs.image-path }}
+          retention-days: 14
