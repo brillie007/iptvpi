@@ -1,0 +1,20 @@
+[Unit]
+Description=IPTVPi backend (catalogus, portaal-sync, mpv)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=iptv
+Group=iptv
+EnvironmentFile=/etc/iptv-player.env
+# mpv moet het Wayland-scherm van cage kunnen vinden
+Environment=XDG_RUNTIME_DIR=/run/user/@UID@
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/opt/iptv-player
+ExecStart=/usr/bin/python3 -m iptvplayer
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

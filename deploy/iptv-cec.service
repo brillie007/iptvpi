@@ -1,0 +1,11 @@
+[Unit]
+Description=IPTVPi LG-afstandsbediening via HDMI-CEC
+After=iptv-kiosk.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/iptv-player/cec_bridge.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

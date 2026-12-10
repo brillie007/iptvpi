@@ -1,0 +1,15 @@
+[Unit]
+Description=IPTVPi webportaal
+After=network-online.target
+
+[Service]
+User=iptv
+Environment=PORTAL_PORT=8090
+Environment=PORTAL_DATA_DIR=/var/lib/iptv-portal
+# Zet op 1 zodra het portaal achter HTTPS draait
+Environment=PORTAL_SECURE_COOKIE=0
+ExecStart=/usr/bin/python3 /opt/iptv-portal/portal_server.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

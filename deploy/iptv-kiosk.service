@@ -1,0 +1,28 @@
+[Unit]
+Description=IPTVPi scherm (cage + Chromium)
+After=systemd-user-sessions.service iptv-player.service
+Wants=iptv-player.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=iptv
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+EnvironmentFile=/etc/iptv-player.env
+# -d: geen vensterranden. cage toont altijd het nieuwste venster schermvullend,
+# dus mpv verschijnt boven de interface en verdwijnt weer na stoppen.
+ExecStart=/usr/bin/cage -d -- /opt/iptv-player/kiosk.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target
