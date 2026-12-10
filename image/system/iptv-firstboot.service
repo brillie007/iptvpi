@@ -1,0 +1,12 @@
+[Unit]
+Description=IPTVPi instellingen van de SD-kaart toepassen (iptv-config.txt)
+After=NetworkManager.service local-fs.target
+Before=iptv-player.service iptv-kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/iptv-firstboot.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

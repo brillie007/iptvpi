@@ -1,0 +1,6 @@
+[Unit]
+Description=IPTVPi zelfherstel-controle
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/iptv-health.sh

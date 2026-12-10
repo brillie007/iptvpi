@@ -1,0 +1,8 @@
+[Unit]
+Description=IPTVPi app bijwerken
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/iptv-update.sh
