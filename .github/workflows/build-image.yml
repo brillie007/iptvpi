@@ -38,6 +38,12 @@ jobs:
           chmod +x image/stage-iptv/prerun.sh image/stage-iptv/00-install/01-run.sh image/system/*.sh deploy/*.sh
           bash image/prepare.sh "$V" "${{ vars.PORTAL_URL }}" "$UPDATE_URL" "$PKG_URL"
 
+      - name: Schijfruimte vrijmaken
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force || true
+          df -h /
+
       - name: Image bouwen (pi-gen, duurt 30-60 minuten)
         id: build
         uses: usimd/pi-gen-action@v1
@@ -58,7 +64,7 @@ jobs:
           enable-cloud-init: 0
           compression: xz
           export-last-stage-only: true
-          increase-runner-disk-size: true
+          increase-runner-disk-size: false
 
       - name: Publiceren als release
         if: github.ref_type == 'tag'
