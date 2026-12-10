@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPTVPi portaal</title>
+<style>
+  :root { --bg:#0b0f17; --panel:#131a28; --line:#243049; --text:#e8ecf4; --muted:#8a94a8; --accent:#3d8bff; --bad:#ff5c5c; --good:#2fbf71; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .wrap { max-width:920px; margin:0 auto; padding:28px 20px 60px; }
+  header { display:flex; align-items:center; gap:12px; margin-bottom:28px; }
+  .logo { font-size:22px; color:var(--accent); font-weight:700; } .logo b { color:var(--text); }
+  header .sp { flex:1; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:22px; margin-bottom:20px; }
+  h1 { font-size:26px; margin:0 0 6px; } h2 { font-size:19px; margin:0 0 14px; }
+  .muted { color:var(--muted); }
+  label { display:block; font-size:14px; color:var(--muted); margin:12px 0 4px; }
+  input, select { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--line); background:#0d1320; color:var(--text); font-size:16px; }
+  input:focus, select:focus { outline:2px solid var(--accent); border-color:transparent; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:9px; padding:11px 18px; font-size:15px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--text); }
+  button.danger { background:transparent; border:1px solid #5a2a2a; color:var(--bad); }
+  .row { display:flex; gap:12px; flex-wrap:wrap; } .row > * { flex:1; min-width:180px; }
+  .pl { display:flex; align-items:center; gap:14px; padding:14px 0; border-top:1px solid var(--line); }
+  .pl:first-of-type { border-top:0; }
+  .pl .t { flex:1; min-width:0; } .pl .t div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tag { font-size:12px; font-weight:700; padding:3px 8px; border-radius:6px; background:#22304d; color:#9cc0ff; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--bad); }
+  .dot.on { background:var(--good); }
+  .err { color:var(--bad); margin-top:10px; min-height:1.2em; }
+  .note { font-size:14px; color:var(--muted); margin-top:8px; }
+  .hidden { display:none !important; }
+  .login { max-width:420px; margin:60px auto; }
+  .warn { color:#ffc940; font-size:14px; }
+  .chk { display:flex; align-items:center; gap:10px; margin-top:12px; } .chk input { width:auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div class="logo">▶ <b>IPTV</b>Pi</div><div class="sp"></div>
+    <button id="logout" class="ghost hidden">Uitloggen</button></header>
+
+  <!-- Inloggen -->
+  <div id="login" class="card login hidden">
+    <h1>Inloggen</h1>
+    <p class="muted">Gebruik het Device ID en de sleutel die op je tv staan (menu Instellingen of het welkomstscherm).</p>
+    <form id="loginform">
+      <label>Device ID</label><input id="l-id" placeholder="2C:CF:67:12:34:56" autocomplete="username" required>
+      <label>Sleutel</label><input id="l-key" inputmode="numeric" maxlength="6" placeholder="6 cijfers" autocomplete="current-password" required>
+      <div class="err" id="l-err"></div>
+      <button style="width:100%;margin-top:8px">Inloggen</button>
+    </form>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="dash" class="hidden">
+    <div class="card">
+      <h1 id="d-title">Apparaat</h1>
+      <div class="muted"><span id="d-dot" class="dot"></span><span id="d-online"></span> · <span id="d-model"></span> · versie <span id="d-ver"></span></div>
+      <div class="warn" id="d-errors"></div>
+      <div class="row" style="margin-top:14px">
+        <button id="refresh" class="ghost" style="flex:none">Tv nu laten verversen</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Playlists <span class="muted" id="p-count"></span></h2>
+      <div id="p-list"></div>
+      <button id="p-add" style="margin-top:12px">+ Playlist toevoegen</button>
+
+      <form id="p-form" class="hidden" style="margin-top:18px;border-top:1px solid var(--line);padding-top:6px">
+        <input type="hidden" id="f-id">
+        <div class="row">
+          <div><label>Soort</label>
+            <select id="f-type">
+              <option value="m3u">M3U-playlist (URL)</option>
+              <option value="xtream">Xtream Codes (server + login)</option>
+              <option value="stalker">MAG / Stalker-portaal (URL + MAC)</option>
+            </select></div>
+          <div><label>Naam (optioneel)</label><input id="f-name" placeholder="Bijv. Mijn provider"></div>
+        </div>
+        <label id="f-url-l">Playlist-URL</label><input id="f-url" placeholder="http://…" required>
+        <div class="row only-xtream">
+          <div><label>Gebruikersnaam</label><input id="f-user" autocomplete="off"></div>
+          <div><label>Wachtwoord</label><input id="f-pass" type="password" autocomplete="new-password"></div>
+        </div>
+        <div class="only-stalker"><label>MAC-adres (zoals bij je provider geregistreerd)</label><input id="f-mac" placeholder="00:1A:79:XX:XX:XX">
+          <div class="note">Veel MAG-providers verwachten een MAC dat begint met 00:1A:79. Gebruik het MAC dat je provider heeft geactiveerd.</div></div>
+        <label>EPG-URL (optioneel, XMLTV)</label><input id="f-epg" placeholder="Laat leeg om de gids van de provider te gebruiken">
+        <label class="chk only-edit"><input type="checkbox" id="f-enabled" checked> Actief</label>
+        <div class="err" id="f-err"></div>
+        <div class="row" style="margin-top:6px"><button style="flex:none">Opslaan</button>
+          <button type="button" id="f-cancel" class="ghost" style="flex:none">Annuleren</button></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Ondertitels &amp; audio</h2>
+      <label class="chk"><input type="checkbox" id="s-on"> Ondertitels standaard aan (als een film of serie ze heeft)</label>
+      <div class="row">
+        <div><label>Voorkeurstaal ondertitels</label><select id="s-lang1"></select></div>
+        <div><label>Tweede keus</label><select id="s-lang2"></select></div>
+        <div><label>Grootte</label><select id="s-size">
+          <option value="36">Klein</option><option value="46">Normaal</option><option value="56">Groot</option><option value="70">Extra groot</option></select></div>
+      </div>
+      <div class="row">
+        <div><label>Voorkeurstaal audio</label><select id="a-lang1"></select></div>
+        <div><label>Tweede keus audio</label><select id="a-lang2"></select></div>
+      </div>
+      <div class="note">Tijdens het kijken wissel je met de rode knop van ondertitel en met de groene knop van audiospoor.</div>
+      <div class="err" id="s-err"></div>
+      <button id="s-save" style="margin-top:8px">Opslaan</button>
+    </div>
+    <p class="note">Deze app levert geen zenders of content; je gebruikt je eigen playlists. Wijzigingen staan binnen een minuut op de tv.</p>
+  </div>
+</div>
+<script src="/static/portal.js"></script>
+</body>
+</html>
