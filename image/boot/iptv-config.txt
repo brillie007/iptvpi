@@ -1,0 +1,28 @@
+# ============================================================
+#  IPTVPi instellingen
+#  Dit bestand staat op de SD-kaart (partitie "bootfs") en kun
+#  je na het flashen gewoon openen met Kladblok in Windows.
+#  De Pi leest het bij elke start opnieuw in.
+# ============================================================
+
+# --- Wifi (niet nodig als je een netwerkkabel gebruikt) ---
+# Na het eerste gebruik wordt het wachtwoord hier vervangen door ***opgeslagen***
+WIFI_SSID=
+WIFI_PASSWORD=
+WIFI_COUNTRY=NL
+
+# --- Portaal waar je playlists beheert ---
+PORTAL_URL=
+
+# --- Geluid via HDMI-poort 0 (naast de voeding) of 1 ---
+HDMI_POORT=0
+
+# --- Overig ---
+NAAM=iptvpi
+TIJDZONE=Europe/Amsterdam
+# Interface 2x zo groot als de Pi op een 4K-resolutie staat: 2
+SCHAAL=1
+# Beheer op afstand via SSH (gebruiker: beheer). aan / uit
+SSH=uit
+# Automatische updates van de app. aan / uit
+UPDATES=aan
