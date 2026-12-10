@@ -11,6 +11,7 @@ from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("IPTV_DATA_DIR", "/var/lib/iptv-player"))
 PORTAL_URL = os.environ.get("IPTV_PORTAL_URL", "").rstrip("/")
+PORTAL_SYNC_URL = os.environ.get("IPTV_PORTAL_SYNC_URL", "").strip()  # optioneel; anders via portal.json
 LISTEN_HOST = os.environ.get("IPTV_LISTEN_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("IPTV_LISTEN_PORT", "8080"))
 MPV_BIN = os.environ.get("IPTV_MPV_BIN", "mpv")

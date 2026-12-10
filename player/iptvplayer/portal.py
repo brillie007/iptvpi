@@ -25,6 +25,31 @@ def _payload(state):
             "model": "Raspberry Pi 5", "app_version": VERSION}
 
 
+_sync_url = {"url": None, "checked": 0}
+
+
+def sync_url():
+    """Waar de Pi synchroniseert.
+
+    Een portaal in Lovable heeft geen eigen server-routes; daar staat in
+    <portaal>/portal.json het adres van de sync-functie. Een zelf-gehost
+    portaal (portal_server.py) gebruikt <portaal>/api/device/sync.
+    """
+    if config.PORTAL_SYNC_URL:
+        return config.PORTAL_SYNC_URL
+    if _sync_url["url"] and time.time() - _sync_url["checked"] < 3600:
+        return _sync_url["url"]
+    url = f"{config.PORTAL_URL}/api/device/sync"
+    try:
+        info = fetch_json(f"{config.PORTAL_URL}/portal.json", timeout=15)
+        if isinstance(info, dict) and str(info.get("sync_url", "")).startswith(("http://", "https://")):
+            url = info["sync_url"]
+    except FetchError:
+        pass
+    _sync_url.update(url=url, checked=time.time())
+    return url
+
+
 def sync_once():
     if not config.PORTAL_URL:
         return
@@ -32,10 +57,11 @@ def sync_once():
     body = _payload(state)
     body["status"] = {"sources": catalog.status.get("errors", {}), "message": catalog.status.get("message")}
     try:
-        cfg = fetch_json(f"{config.PORTAL_URL}/api/device/sync", data=body, method="POST", timeout=20)
+        cfg = fetch_json(sync_url(), data=body, method="POST", timeout=20)
         status.update(connected=True, last=int(time.time()), error=None, registered=True)
     except FetchError as e:
         status.update(connected=False, error=str(e))
+        _sync_url["checked"] = 0  # volgende keer portal.json opnieuw lezen
         log.warning("Portaal niet bereikbaar: %s", e)
         return
     if not isinstance(cfg, dict):
