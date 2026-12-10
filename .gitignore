@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+dist/
+tests/shots/
+image/stage-iptv/00-install/files/
+portal/data/
