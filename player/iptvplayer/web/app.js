@@ -332,6 +332,7 @@ function moveIn(listLen, idx, delta) { return Math.max(0, Math.min(listLen - 1, 
 function onKey(e) {
   let k = e.key;
   if (k === "Backspace" || k === "BrowserBack" || k === "GoBack") k = "Escape";
+  if (k === "Select" || k === "Accept" || k === "Execute" || e.keyCode === 13) k = "Enter";
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Escape", "PageUp", "PageDown", " "].includes(k)) e.preventDefault();
 
   if (S.overlay) return overlayKey(k, e);

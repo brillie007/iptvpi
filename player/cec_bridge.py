@@ -9,6 +9,7 @@ gewone toetsen door (Enter, Escape, pijltjes, PageUp/Down, letters).
 Vereist: python3-evdev, en op de tv SimpLink (HDMI-CEC) aan.
 """
 import logging
+import select
 import subprocess
 import sys
 import time
@@ -60,14 +61,25 @@ def register_cec():
 
 
 def find_cec_devices():
+    """Alle invoerapparaten die op een afstandsbediening lijken (hebben KEY_OK of KEY_SELECT).
+
+    Op de Pi 5 zijn er meerdere 'hdmi'-apparaten (CEC van beide poorten, HDMI-jack);
+    alleen naar de eerste luisteren ging mis: dan kwamen pijltjes rauw door en OK niet.
+    """
     out = []
     for path in list_devices():
         try:
             d = InputDevice(path)
         except OSError:
             continue
-        if "hdmi" in d.name.lower() or "cec" in d.name.lower():
+        if d.name == "iptv-remote":
+            continue
+        keys = set(d.capabilities().get(e.EV_KEY, []))
+        name = d.name.lower()
+        if ("hdmi" in name or "cec" in name) and (e.KEY_OK in keys or e.KEY_SELECT in keys):
             out.append(d)
+        else:
+            d.close()
     return out
 
 
@@ -82,23 +94,46 @@ def main():
             time.sleep(10)
             register_cec()
             continue
-        dev = devs[0]
-        log.info("Luistert naar %s (%s)", dev.name, dev.path)
+        grabbed = {}
+        for d in devs:
+            try:
+                d.grab()
+                grabbed[d.fd] = d
+                log.info("Luistert naar %s (%s)", d.name, d.path)
+            except OSError as err:
+                log.warning("Kan %s niet pakken: %s", d.path, err)
         try:
-            dev.grab()
-            for ev in dev.read_loop():
-                if ev.type != e.EV_KEY:
-                    continue
-                out = MAP.get(ev.code)
-                if out is None:
-                    log.debug("Onbekende toets %s", ev.code)
-                    continue
-                # 1 = ingedrukt, 2 = herhaling, 0 = losgelaten
-                ui.write(e.EV_KEY, out, ev.value)
-                ui.syn()
+            while grabbed:
+                r, _, _ = select.select(list(grabbed), [], [], 30)
+                for fd in r:
+                    for ev in grabbed[fd].read():
+                        if ev.type != e.EV_KEY:
+                            continue
+                        out = MAP.get(ev.code)
+                        if out is None:
+                            if ev.value == 1:
+                                log.info("Onbekende toets %s", ev.code)
+                            continue
+                        # 1 = ingedrukt, 2 = herhaling, 0 = losgelaten
+                        ui.write(e.EV_KEY, out, ev.value)
+                        ui.syn()
+                if not r:
+                    now = find_cec_devices()
+                    changed = len(now) != len(grabbed)
+                    for d in now:
+                        d.close()
+                    if changed:
+                        break  # apparaat bijgekomen of verdwenen: opnieuw indelen
         except OSError as err:
             log.warning("CEC-apparaat weg (%s), opnieuw zoeken", err)
             time.sleep(3)
+        finally:
+            for d in grabbed.values():
+                try:
+                    d.ungrab()
+                except OSError:
+                    pass
+                d.close()
 
 
 if __name__ == "__main__":
