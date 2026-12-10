@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>IPTV</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">▶ <b>IPTV</b>Pi</div>
+    <div id="sync-status"></div>
+    <div id="clock"></div>
+  </header>
+
+  <nav id="menu" class="zone">
+    <div class="mi" data-view="live"><span class="ic">📺</span>Live TV</div>
+    <div class="mi" data-view="movie"><span class="ic">🎬</span>Films</div>
+    <div class="mi" data-view="series"><span class="ic">🎞️</span>Series</div>
+    <div class="mi" data-view="favorites"><span class="ic">★</span>Favorieten</div>
+    <div class="mi" data-view="search"><span class="ic">🔍</span>Zoeken</div>
+    <div class="mi" data-view="settings"><span class="ic">⚙</span>Instellingen</div>
+  </nav>
+
+  <main>
+    <section id="cats" class="zone list"></section>
+    <section id="items" class="zone"></section>
+    <aside id="detail"></aside>
+  </main>
+
+  <div id="setup" class="hidden">
+    <div class="setup-box">
+      <h1>Welkom</h1>
+      <p>Er zijn nog geen playlists gekoppeld. Ga op je telefoon of computer naar</p>
+      <div class="big" id="setup-portal">het portaal</div>
+      <p>en log in met:</p>
+      <div class="cred"><span>Device ID</span><b id="setup-id"></b></div>
+      <div class="cred"><span>Sleutel</span><b id="setup-key"></b></div>
+      <p class="muted">Voeg daar je M3U-, Xtream- of MAG-portaal toe. Dit scherm werkt zich vanzelf bij.</p>
+      <p id="setup-offline" class="hidden" style="color:#ffc940">⚠ Geen verbinding met het portaal. Controleer de netwerkkabel, of vul je wifi in
+        in het bestand <b>iptv-config.txt</b> op de SD-kaart (open het op je computer met Kladblok).</p>
+    </div>
+  </div>
+
+  <div id="overlay" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <footer>
+    <span><i class="k ok">OK</i> kiezen</span>
+    <span><i class="k">⟵</i> terug</span>
+    <span><i class="k yellow"></i> favoriet</span>
+    <span class="play-hint"><i class="k red"></i> ondertitels &nbsp; <i class="k green"></i> audio &nbsp; <i class="k">CH±</i> zappen</span>
+  </footer>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
