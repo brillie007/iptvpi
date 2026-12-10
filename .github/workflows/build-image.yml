@@ -51,7 +51,6 @@ jobs:
           password: ${{ secrets.PI_PASSWORD || 'iptvpi' }}
           disable-first-boot-user-rename: 1
           locale: nl_NL.UTF-8
-          timezone: Europe/Amsterdam
           keyboard-keymap: us
           keyboard-layout: English (US)
           wpa-country: NL
