@@ -1,0 +1,438 @@
+/* IPTVPi tv-interface: bediening met pijltjes, OK, terug en kleurtoetsen. */
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+const mmss = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${String(m).padStart(2, "0")}` : `${m} min`; };
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Fout ${r.status}`);
+  return data;
+}
+
+const S = {
+  view: "live", zone: "menu", menuIdx: 0,
+  cats: [], catIdx: 0, items: [], itemIdx: 0, itemsDone: false, loading: false,
+  query: "", status: null, overlay: null, settingsRows: [],
+};
+const VIEWS = ["live", "movie", "series", "favorites", "search", "settings"];
+const PAGE = 200;
+
+/* ---------------- toast & klok ---------------- */
+let toastTimer;
+function toast(msg, ms = 2500) {
+  const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), ms);
+}
+function tick() { $("#clock").textContent = new Date().toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }); }
+setInterval(tick, 5000); tick();
+
+/* ---------------- status / eerste keer ---------------- */
+async function refreshStatus() {
+  try {
+    const st = await api("/api/status");
+    const first = !S.status;
+    const hadSources = S.status && S.status.sources.length;
+    S.status = st;
+    const sync = st.sync;
+    const errs = Object.keys(sync.errors || {}).length;
+    $("#sync-status").textContent = sync.running ? sync.message : errs ? `⚠ ${errs} bron(nen) met fouten`
+      : st.portal_url && st.portal.error ? "⚠ Geen verbinding met het portaal" : "";
+    const noSources = st.sources.length === 0;
+    $("#setup").classList.toggle("hidden", !noSources);
+    if (noSources) {
+      $("#setup-id").textContent = st.device_id;
+      $("#setup-key").textContent = st.device_key;
+      $("#setup-offline").classList.toggle("hidden", !st.portal_url || st.portal.connected);
+      $("#setup-portal").textContent = st.portal_url ? st.portal_url.replace(/^https?:\/\//, "") : "het portaal (nog niet ingesteld)";
+    }
+    // Nieuwe bronnen of net klaar met synchroniseren -> lijst verversen
+    if (!first && ((!hadSources && !noSources) || (S.wasSyncing && !sync.running))) loadCats();
+    S.wasSyncing = sync.running;
+    if (S.view === "settings") renderSettings();
+  } catch (e) { /* backend start nog op */ }
+}
+setInterval(refreshStatus, 5000);
+
+/* ---------------- menu ---------------- */
+function renderMenu() {
+  document.querySelectorAll("#menu .mi").forEach((el, i) => {
+    el.classList.toggle("sel", i === S.menuIdx);
+    el.classList.toggle("active", el.dataset.view === S.view);
+  });
+}
+function setView(view) {
+  S.view = view; S.catIdx = 0; S.itemIdx = 0; S.items = []; S.cats = [];
+  const main = $("main");
+  main.classList.toggle("wide", view !== "live" && view !== "settings");
+  main.classList.toggle("nocats", ["favorites", "search", "settings"].includes(view));
+  $("footer .play-hint").classList.toggle("hidden", view === "settings");
+  renderMenu();
+  $("#detail").innerHTML = "";
+  if (view === "settings") { renderSettings(); return; }
+  if (view === "search") { renderItems(); openSearch(); return; }
+  if (view === "favorites") { loadItems(true); return; }
+  loadCats();
+}
+
+/* ---------------- categorieën ---------------- */
+async function loadCats() {
+  if (!["live", "movie", "series"].includes(S.view)) { if (S.view === "favorites") loadItems(true); return; }
+  const view = S.view;
+  const cats = await api(`/api/categories?kind=${view}`).catch(() => []);
+  if (view !== S.view) return;
+  const multi = new Set(cats.map((c) => c.source_id)).size > 1;
+  const names = {};
+  (S.status?.sources || []).forEach((s) => (names[s.id] = s.name));
+  S.cats = cats.map((c) => ({ ...c, label: multi ? `${c.name}` : c.name, src: multi ? names[c.source_id] : "" }));
+  if (S.catIdx >= S.cats.length) S.catIdx = 0;
+  renderCats();
+  loadItems(true);
+}
+function renderCats() {
+  const el = $("#cats");
+  if (!S.cats.length) { el.innerHTML = `<div class="empty">Geen categorieën</div>`; return; }
+  let lastSrc = null;
+  el.innerHTML = S.cats.map((c, i) => {
+    let head = "";
+    if (c.src && c.src !== lastSrc) { head = `<div class="row muted" style="font-size:20px">${esc(c.src)}</div>`; lastSrc = c.src; }
+    const count = c.loaded ? c.count : "";
+    return `${head}<div class="row ${i === S.catIdx ? "sel" : ""}" data-i="${i}">${esc(c.label)}<span class="count">${count}</span></div>`;
+  }).join("");
+  scrollSel(el);
+}
+
+/* ---------------- items ---------------- */
+let loadTimer;
+function loadItemsSoon() { clearTimeout(loadTimer); loadTimer = setTimeout(() => loadItems(true), 220); }
+
+async function loadItems(reset) {
+  if (reset) { S.items = []; S.itemIdx = 0; S.itemsDone = false; renderItems(true); }
+  if (S.itemsDone || S.loading) return;
+  const view = S.view;
+  const p = new URLSearchParams({ offset: S.items.length, limit: PAGE });
+  if (view === "favorites") p.set("kind", "favorites");
+  else if (view === "search") { if (!S.query) return; p.set("q", S.query); }
+  else { const c = S.cats[S.catIdx]; if (!c) { renderItems(); return; } p.set("category", c.id); }
+  const catAtStart = S.catIdx;
+  S.loading = true;
+  try {
+    const rows = await api(`/api/items?${p}`);
+    if (view !== S.view || catAtStart !== S.catIdx) return;
+    S.items = S.items.concat(rows);
+    if (rows.length < PAGE) S.itemsDone = true;
+    renderItems();
+  } catch (e) { toast(e.message); }
+  finally { S.loading = false; }
+}
+
+function isGrid() { return S.view === "movie" || S.view === "series"; }
+function gridCols() { return 7; }
+
+function renderItems(loading) {
+  const el = $("#items");
+  if (S.view === "search") {
+    el.innerHTML = `<div class="row muted">Zoeken: <b style="color:var(--text)">${esc(S.query || "…")}</b> &nbsp; (OK op het menu om opnieuw te zoeken)</div>` + listHtml();
+    scrollSel(el); updateDetail(); return;
+  }
+  if (loading) { el.innerHTML = `<div class="empty">Laden…</div>`; return; }
+  if (!S.items.length) { el.innerHTML = `<div class="empty">${S.view === "favorites" ? "Nog geen favorieten. Druk op de gele knop bij een zender of film." : "Geen items"}</div>`; return; }
+  el.innerHTML = isGrid() ? gridHtml() : listHtml();
+  scrollSel(el);
+  updateDetail();
+}
+function listHtml() {
+  const now = Date.now() / 1000;
+  return S.items.map((it, i) => {
+    const n = it.now;
+    let sub = "", bar = "";
+    if (n) { sub = `${hhmm(n.start)} ${esc(n.title)}`; const pct = Math.max(0, Math.min(100, ((now - n.start) / (n.stop - n.start)) * 100));
+      bar = `<div class="bar"><i style="width:${pct}%"></i></div>`; }
+    else if (it.kind !== "live") sub = it.kind === "movie" ? "Film" : "Serie";
+    // Bij zoeken en favorieten: laten zien uit welke bron het komt
+    if ((S.view === "search" || S.view === "favorites") && (S.status?.sources || []).length > 1) {
+      const src = S.status.sources.find((s) => s.id === it.id.split(":")[0]);
+      if (src) sub = `<span style="color:var(--accent)">${esc(src.name)}</span>${sub ? " · " + sub : ""}`;
+    }
+    const img = it.logo ? `<img loading="lazy" src="${esc(it.logo)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'noimg'}))">` : `<div class="noimg"></div>`;
+    return `<div class="row ch ${i === S.itemIdx ? "sel" : ""}"><span class="num">${it.number ?? ""}</span>${img}
+      <div class="t"><b>${esc(it.name)} ${it.fav ? '<span class="star">★</span>' : ""}</b><small>${sub}</small>${bar}</div></div>`;
+  }).join("");
+}
+function gridHtml() {
+  return `<div class="grid">` + S.items.map((it, i) => {
+    const bg = it.logo ? `style="background-image:url('${esc(it.logo).replace(/'/g, "%27")}')"` : "";
+    return `<div class="card ${i === S.itemIdx ? "sel" : ""}"><div class="poster" ${bg}>${it.logo ? "" : "🎬"}</div>
+      <div class="cap">${it.fav ? '<span class="star">★</span> ' : ""}${esc(it.name)}</div></div>`;
+  }).join("") + `</div>`;
+}
+
+function scrollSel(container) {
+  const sel = container.querySelector(".sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+function updateSel(container, sel, idx) {
+  container.querySelectorAll(sel).forEach((el, i) => el.classList.toggle("sel", i === idx));
+  scrollSel(container);
+}
+
+/* ---------------- detailpaneel (EPG) ---------------- */
+let detailTimer;
+function updateDetail() {
+  if (S.view !== "live" && S.view !== "favorites" && S.view !== "search") return;
+  clearTimeout(detailTimer);
+  const it = S.items[S.itemIdx];
+  const el = $("#detail");
+  if (!it) { el.innerHTML = ""; return; }
+  el.innerHTML = `<h2>${esc(it.name)}</h2><div class="muted">Gids laden…</div>`;
+  if (it.kind !== "live") { el.innerHTML = `<h2>${esc(it.name)}</h2><div class="muted">${it.kind === "movie" ? "Film" : "Serie"} — druk op OK</div>`; return; }
+  detailTimer = setTimeout(async () => {
+    const progs = await api(`/api/epg?id=${encodeURIComponent(it.id)}`).catch(() => []);
+    if (S.items[S.itemIdx] !== it) return;
+    const now = Date.now() / 1000;
+    el.innerHTML = `<h2>${esc(it.name)}</h2>` + (progs.length ? progs.map((p) =>
+      `<div class="prog ${p.start <= now && p.stop > now ? "now" : ""}"><div class="tm">${hhmm(p.start)} – ${hhmm(p.stop)}</div>
+       <div>${esc(p.title)}</div>${p.descr ? `<p>${esc(p.descr)}</p>` : ""}</div>`).join("") : `<div class="muted">Geen gidsinformatie</div>`);
+  }, 300);
+}
+
+/* ---------------- instellingen ---------------- */
+const SUB_LANGS = [["nl", "en"], ["en", "nl"], ["nl"], ["en"], ["de", "en"], ["fr", "en"], ["tr", "en"], ["ar", "en"], ["pl", "en"]];
+const SUB_SIZES = [36, 42, 46, 52, 60, 70];
+function renderSettings() {
+  const st = S.status;
+  if (!st) return;
+  const s = st.settings;
+  const rows = [
+    { label: "Device ID", value: st.device_id },
+    { label: "Sleutel", value: st.device_key },
+    { label: "Portaal", value: st.portal_url ? `${st.portal_url} — ${st.portal.connected ? "verbonden" : "niet verbonden"}` : "niet ingesteld (lokale sources.json)" },
+    ...st.sources.map((src) => ({ label: `Bron: ${src.name}`, value: `${src.type.toUpperCase()}${st.sync.errors?.[src.id] ? " — ⚠ " + st.sync.errors[src.id] : " — ok"}` })),
+    { label: "Ververs nu", value: st.sync.running ? st.sync.message : "Druk op OK om alle bronnen en de gids opnieuw te laden", action: "sync" },
+    { label: "Ondertitels", value: s.subtitles_enabled ? "Aan (als ze beschikbaar zijn)" : "Uit (aanzetten met rode knop tijdens kijken)", action: "subs" },
+    { label: "Ondertiteltaal", value: (s.subtitle_languages || []).join(" → "), action: "sublang" },
+    { label: "Grootte ondertitels", value: String(s.subtitle_size), action: "subsize" },
+    { label: "Versie", value: st.version },
+  ];
+  S.settingsRows = rows;
+  if (S.itemIdx >= rows.length) S.itemIdx = 0;
+  $("#items").innerHTML = rows.map((r, i) => `<div class="row set ${i === S.itemIdx ? "sel" : ""}"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join("");
+  $("#detail").innerHTML = `<h2>Hoe koppelen?</h2><p class="muted">Ga naar het portaal, log in met Device ID en sleutel en voeg daar je playlists toe.
+    Wijzigingen komen binnen een minuut op de tv. Ondertitel-instellingen uit het portaal gaan voor op wat je hier kiest.</p>`;
+}
+async function settingsAction(row) {
+  const s = S.status.settings;
+  if (row.action === "sync") { await api("/api/sync", { force: true }); toast("Verversen gestart"); }
+  if (row.action === "subs") await api("/api/settings", { subtitles_enabled: !s.subtitles_enabled });
+  if (row.action === "sublang") {
+    const cur = JSON.stringify(s.subtitle_languages); const i = SUB_LANGS.findIndex((l) => JSON.stringify(l) === cur);
+    await api("/api/settings", { subtitle_languages: SUB_LANGS[(i + 1) % SUB_LANGS.length] });
+  }
+  if (row.action === "subsize") { const i = SUB_SIZES.indexOf(s.subtitle_size); await api("/api/settings", { subtitle_size: SUB_SIZES[(i + 1) % SUB_SIZES.length] }); }
+  await refreshStatus();
+}
+
+/* ---------------- afspelen ---------------- */
+async function play(item, episode, resume = true) {
+  toast(`Starten: ${item.name}${episode ? " – " + episode.name : ""}`, 3000);
+  try { await api("/api/play", { item_id: item.id, episode: episode || null, resume }); }
+  catch (e) { toast(`Afspelen mislukt: ${e.message}`, 5000); }
+}
+
+/* ---------------- overlays: film, serie, zoeken ---------------- */
+function closeOverlay() { S.overlay = null; $("#overlay").classList.add("hidden"); $("#overlay").innerHTML = ""; }
+
+async function openMovie(item) {
+  const info = await api(`/api/item?id=${encodeURIComponent(item.id)}`).catch(() => item);
+  const ex = info.extra || {};
+  const btns = [];
+  if (info.resume > 60) btns.push({ label: `▶ Verder kijken (${mmss(info.resume)})`, run: () => play(item, null, true) });
+  btns.push({ label: info.resume > 60 ? "⟲ Vanaf het begin" : "▶ Afspelen", run: () => play(item, null, false) });
+  btns.push({ label: item.fav ? "★ Uit favorieten" : "☆ Favoriet", run: () => toggleFav(item) });
+  S.overlay = { type: "movie", btns, idx: 0 };
+  const img = info.logo ? `<img class="big" style="float:left;margin-right:40px;max-height:600px" src="${esc(info.logo)}">` : "";
+  $("#overlay").innerHTML = `${img}<h1>${esc(info.name)}</h1>
+    <div class="muted">${[ex.year, ex.rating ? "★ " + ex.rating : ""].filter(Boolean).join(" · ")}</div>
+    <p style="max-width:1000px;line-height:1.5">${esc(ex.plot || "")}</p>
+    <div id="ovbtns" class="zone focus" style="width:600px;margin-top:30px">${btns.map((b, i) => `<div class="row ${i === 0 ? "sel" : ""}">${esc(b.label)}</div>`).join("")}</div>`;
+  $("#overlay").classList.remove("hidden");
+}
+
+async function openSeries(item) {
+  $("#overlay").innerHTML = `<h1>${esc(item.name)}</h1><div class="muted">Afleveringen laden…</div>`;
+  $("#overlay").classList.remove("hidden");
+  S.overlay = { type: "loading" };
+  try {
+    const info = await api(`/api/series?id=${encodeURIComponent(item.id)}`);
+    if (!info.seasons.length) throw new Error("Geen afleveringen gevonden");
+    S.overlay = { type: "series", item, info, zone: "seasons", s: 0, e: 0 };
+    renderSeries();
+  } catch (e) { closeOverlay(); toast(e.message, 4000); }
+}
+function renderSeries() {
+  const o = S.overlay, season = o.info.seasons[o.s];
+  $("#overlay").innerHTML = `<h1>${esc(o.info.name)}</h1><div class="muted" style="max-width:1400px;max-height:2.6em;overflow:hidden">${esc(o.info.plot || "")}</div>
+    <div class="cols"><div class="seasons zone ${o.zone === "seasons" ? "focus" : ""}">${o.info.seasons.map((s, i) => `<div class="row ${i === o.s ? "sel" : ""}">${esc(s.name)}<span class="count">${s.episodes.length}</span></div>`).join("")}</div>
+    <div class="eps zone ${o.zone === "eps" ? "focus" : ""}">${season.episodes.map((e, i) => `<div class="row ${i === o.e ? "sel" : ""}">${e.num ? `<span class="num">${e.num}</span>` : ""}${esc(e.name)}${e.duration ? `<span class="count">${esc(e.duration)}</span>` : ""}</div>`).join("")}</div></div>`;
+  document.querySelectorAll("#overlay .zone").forEach(scrollSel);
+}
+
+const KEYS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890".split("").concat(["␣", "⌫", "WIS", "ZOEK"]);
+function openSearch() {
+  S.overlay = { type: "search", idx: 0, text: S.query };
+  renderSearch();
+  $("#overlay").classList.remove("hidden");
+}
+function renderSearch() {
+  const o = S.overlay;
+  $("#overlay").innerHTML = `<h1>Zoeken</h1><div class="searchbox">${esc(o.text)}<span style="color:var(--accent)">▏</span></div>
+    <div class="kbd zone focus">${KEYS.map((k, i) => `<div class="row ${k === "ZOEK" ? "wide3" : k === "WIS" ? "wide2" : ""} ${i === o.idx ? "sel" : ""}">${k}</div>`).join("")}</div>
+    <p class="muted">Zoekt in zenders, films en series van al je bronnen. Een toetsenbord werkt ook.</p>`;
+}
+function searchKey(k) {
+  const o = S.overlay;
+  if (k === "␣") o.text += " ";
+  else if (k === "⌫") o.text = o.text.slice(0, -1);
+  else if (k === "WIS") o.text = "";
+  else if (k === "ZOEK") { S.query = o.text.trim(); closeOverlay(); S.zone = "items"; focusZones(); loadItems(true); return; }
+  else o.text += k.toLowerCase();
+  renderSearch();
+}
+
+async function toggleFav(item) {
+  if (!item) return;
+  const r = await api("/api/favorite", { item_id: item.id });
+  item.fav = r.fav;
+  toast(r.fav ? "★ Toegevoegd aan favorieten" : "Verwijderd uit favorieten");
+  if (S.overlay?.type === "movie") closeOverlay();
+  if (S.view === "favorites") loadItems(true); else renderItems();
+}
+
+/* ---------------- toetsen ---------------- */
+function focusZones() {
+  ["menu", "cats", "items"].forEach((z) => $(`#${z}`).classList.toggle("focus", S.zone === z));
+}
+
+function moveIn(listLen, idx, delta) { return Math.max(0, Math.min(listLen - 1, idx + delta)); }
+
+function onKey(e) {
+  let k = e.key;
+  if (k === "Backspace" || k === "BrowserBack" || k === "GoBack") k = "Escape";
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Escape", "PageUp", "PageDown", " "].includes(k)) e.preventDefault();
+
+  if (S.overlay) return overlayKey(k, e);
+
+  if (k === "f" || k === "F" || k === "ColorF2Yellow") {
+    if (S.zone === "items" && S.view !== "settings") toggleFav(S.items[S.itemIdx]);
+    return;
+  }
+
+  if (S.zone === "menu") {
+    if (k === "ArrowUp") { S.menuIdx = moveIn(VIEWS.length, S.menuIdx, -1); renderMenu(); }
+    else if (k === "ArrowDown") { S.menuIdx = moveIn(VIEWS.length, S.menuIdx, 1); renderMenu(); }
+    else if (k === "Enter" || k === "ArrowRight") {
+      const v = VIEWS[S.menuIdx];
+      if (v !== S.view || v === "search") setView(v);
+      if (v === "search") return;
+      S.zone = $("main").classList.contains("nocats") ? "items" : "cats"; focusZones();
+    }
+    return;
+  }
+
+  if (S.zone === "cats") {
+    if (k === "ArrowUp" || k === "ArrowDown" || k === "PageUp" || k === "PageDown") {
+      const d = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[k];
+      S.catIdx = moveIn(S.cats.length, S.catIdx, d);
+      updateSel($("#cats"), ".row[data-i]", S.catIdx);
+      loadItemsSoon();
+    } else if (k === "ArrowLeft" || k === "Escape") { S.zone = "menu"; focusZones(); }
+    else if (k === "ArrowRight" || k === "Enter") { if (S.items.length) { S.zone = "items"; focusZones(); } }
+    return;
+  }
+
+  if (S.zone === "items") {
+    const n = S.view === "settings" ? S.settingsRows.length : S.items.length;
+    const cols = isGrid() ? gridCols() : 1;
+    const atLeftEdge = cols === 1 || S.itemIdx % cols === 0;
+    let d = 0;
+    if (k === "ArrowUp") d = -cols; else if (k === "ArrowDown") d = cols;
+    else if (k === "PageUp") d = -cols * 5; else if (k === "PageDown") d = cols * 5;
+    else if (k === "ArrowRight" && cols > 1) d = 1;
+    else if (k === "ArrowLeft" && !atLeftEdge) d = -1;
+    if (d) {
+      S.itemIdx = moveIn(n, S.itemIdx, d);
+      const sel = S.view === "settings" ? ".row" : isGrid() ? ".card" : ".row.ch";
+      updateSel($("#items"), sel, S.itemIdx);
+      if (S.view !== "settings") {
+        updateDetail();
+        if (S.itemIdx > S.items.length - 30) loadItems(false);
+      }
+      return;
+    }
+    if (k === "ArrowLeft" || k === "Escape") {
+      S.zone = $("main").classList.contains("nocats") ? "menu" : "cats"; focusZones(); return;
+    }
+    if (k === "Enter") {
+      if (S.view === "settings") { settingsAction(S.settingsRows[S.itemIdx]); return; }
+      const it = S.items[S.itemIdx];
+      if (!it) return;
+      if (it.kind === "live" || (it.extra && it.extra.playable)) play(it);
+      else if (it.kind === "series") openSeries(it);
+      else openMovie(it);
+    }
+  }
+}
+
+function overlayKey(k, e) {
+  const o = S.overlay;
+  if (o.type === "search" && e.key === "Backspace") { o.text = o.text.slice(0, -1); renderSearch(); return; }
+  if (k === "Escape") {
+    if (o.type === "series" && o.zone === "eps") { o.zone = "seasons"; renderSeries(); return; }
+    closeOverlay();
+    if (o.type === "search" && !S.query) { S.zone = "menu"; focusZones(); }
+    return;
+  }
+  if (o.type === "movie") {
+    if (k === "ArrowUp" || k === "ArrowDown") { o.idx = moveIn(o.btns.length, o.idx, k === "ArrowUp" ? -1 : 1); updateSel($("#ovbtns"), ".row", o.idx); }
+    else if (k === "Enter") { const b = o.btns[o.idx]; if (!b.label.includes("avoriet")) closeOverlay(); b.run(); }
+    return;
+  }
+  if (o.type === "series") {
+    const season = o.info.seasons[o.s];
+    if (o.zone === "seasons") {
+      if (k === "ArrowUp" || k === "ArrowDown") { o.s = moveIn(o.info.seasons.length, o.s, k === "ArrowUp" ? -1 : 1); o.e = 0; renderSeries(); }
+      else if (k === "ArrowRight" || k === "Enter") { o.zone = "eps"; renderSeries(); }
+    } else {
+      if (k === "ArrowUp" || k === "ArrowDown" || k === "PageUp" || k === "PageDown") {
+        o.e = moveIn(season.episodes.length, o.e, { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[k]); renderSeries();
+      } else if (k === "ArrowLeft") { o.zone = "seasons"; renderSeries(); }
+      else if (k === "Enter") play(o.item, season.episodes[o.e]);
+      else if (k === "f" || k === "F") toggleFav(o.item);
+    }
+    return;
+  }
+  if (o.type === "search") {
+    const cols = 10;
+    // Toetsenbord van de gebruiker
+    if (e.key.length === 1 && /[\p{L}\p{N} ]/u.test(e.key)) { o.text += e.key.toLowerCase(); renderSearch(); return; }
+    if (e.key === "Backspace") { o.text = o.text.slice(0, -1); renderSearch(); return; }
+    let d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[k] || 0;
+    if (d) { o.idx = moveIn(KEYS.length, o.idx, d); renderSearch(); }
+    else if (k === "Enter") searchKey(KEYS[o.idx]);
+  }
+}
+
+document.addEventListener("keydown", onKey);
+document.addEventListener("click", (e) => e.preventDefault(), true);
+
+/* ---------------- start ---------------- */
+(async function init() {
+  await refreshStatus();
+  focusZones();
+  setView("live");
+})();
