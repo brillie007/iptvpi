@@ -2,6 +2,8 @@
 
 Alles is te overschrijven met omgevingsvariabelen (zie deploy/player.env).
 """
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -53,6 +55,36 @@ def _read_mac() -> str:
     return ":".join(f"{(node >> s) & 0xFF:02X}" for s in range(40, -1, -8))
 
 
+def _read_serial() -> str | None:
+    """Serienummer van de Pi (blijft gelijk na opnieuw flashen)."""
+    for p in ("/sys/firmware/devicetree/base/serial-number", "/proc/device-tree/serial-number"):
+        try:
+            v = Path(p).read_bytes().strip(b"\x00 \n").decode(errors="ignore").strip()
+            if v and v.strip("0"):
+                return v.lower()
+        except OSError:
+            pass
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.lower().startswith("serial"):
+                v = line.split(":", 1)[1].strip().lower()
+                if v.strip("0"):
+                    return v
+    except OSError:
+        pass
+    return None
+
+
+def _new_device_key() -> str:
+    """6 cijfers. Afgeleid van het serienummer, zodat de sleutel na opnieuw flashen gelijk blijft
+    en het portaal de Pi blijft herkennen. Zonder serienummer: willekeurig."""
+    serial = os.environ.get("IPTV_SERIAL") or _read_serial()
+    if not serial:
+        return f"{secrets.randbelow(10**6):06d}"
+    digest = hmac.new(b"iptvpi-device-key-v1", serial.encode(), hashlib.sha256).digest()
+    return f"{int.from_bytes(digest[:8], 'big') % 10**6:06d}"
+
+
 def load_state() -> dict:
     with _lock:
         if STATE_PATH.exists():
@@ -69,7 +101,7 @@ def load_state() -> dict:
             changed = True
         if "device_key" not in state:
             # Korte code die op de tv staat; nodig om in het portaal in te loggen.
-            state["device_key"] = f"{secrets.randbelow(10**6):06d}"
+            state["device_key"] = _new_device_key()
             changed = True
         if "remote_secret" not in state:
             state["remote_secret"] = secrets.token_hex(32)
