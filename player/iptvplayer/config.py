@@ -19,6 +19,7 @@ MPV_CONFIG_DIR = os.environ.get("IPTV_MPV_CONFIG_DIR", str(Path(__file__).resolv
 PORTAL_POLL_SECONDS = int(os.environ.get("IPTV_PORTAL_POLL", "60"))
 SOURCE_REFRESH_HOURS = float(os.environ.get("IPTV_REFRESH_HOURS", "12"))
 TIMEZONE = os.environ.get("IPTV_TIMEZONE", "Europe/Amsterdam")
+CONNECT_STATUS_PATH = os.environ.get("IPTV_CONNECT_STATUS", "/run/iptv-connect/status.json")
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "catalog.sqlite"

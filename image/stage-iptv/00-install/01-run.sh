@@ -64,8 +64,13 @@ IUID=$(id -u iptv)
 sed -i "s/@UID@/${IUID}/" /etc/systemd/system/iptv-player.service
 # 'linger' zodat /run/user/<uid> altijd bestaat (nodig voor mpv onder Wayland)
 install -d /var/lib/systemd/linger && touch /var/lib/systemd/linger/iptv
+# Raspberry Pi Connect draait als gebruikersdienst van 'beheer'
+BUID=$(id -u beheer 2>/dev/null || echo 1000)
+sed -i "s/@BUID@/${BUID}/" /etc/systemd/system/iptv-connect.service
+touch /var/lib/systemd/linger/beheer
+systemctl --global enable rpi-connect.service 2>/dev/null || true
 systemctl enable iptv-firstboot.service iptv-player.service iptv-kiosk.service iptv-cec.service \
-	iptv-update.timer iptv-health.timer
+	iptv-update.timer iptv-health.timer iptv-connect.service
 systemctl disable getty@tty1.service || true
 systemctl set-default graphical.target
 # SSH staat uit; aanzetten kan via iptv-config.txt

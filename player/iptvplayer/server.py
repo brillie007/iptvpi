@@ -17,6 +17,14 @@ WEB = Path(__file__).resolve().parent / "web"
 player = Player()
 
 
+def connect_status():
+    """Status van Raspberry Pi Connect (geschreven door iptv-connect.sh)."""
+    try:
+        return json.loads(Path(config.CONNECT_STATUS_PATH).read_text())
+    except (OSError, ValueError):
+        return {"state": "off"}
+
+
 def api_status():
     state = config.load_state()
     return {
@@ -25,7 +33,7 @@ def api_status():
         "sources": [{"id": s["id"], "name": s.get("name") or s["id"], "type": s.get("type")}
                     for s in catalog.current_source_cfgs()],
         "sync": catalog.status, "settings": state["settings"], "player": player.status(),
-        "time": int(time.time()), "version": portal.VERSION,
+        "time": int(time.time()), "version": portal.VERSION, "connect": connect_status(),
     }
 
 

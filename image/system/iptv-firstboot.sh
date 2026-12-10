@@ -18,7 +18,7 @@ set_env() {  # set_env SLEUTEL waarde
 
 SSID=$(get WIFI_SSID); PSK=$(get WIFI_PASSWORD); COUNTRY=$(get WIFI_COUNTRY)
 PORTAL=$(get PORTAL_URL); PORT=$(get HDMI_POORT); NAME=$(get NAAM); TZ_=$(get TIJDZONE)
-SCALE=$(get SCHAAL); SSH=$(get SSH); UPD=$(get UPDATES)
+SCALE=$(get SCHAAL); SSH=$(get SSH); UPD=$(get UPDATES); CONNECT=$(get CONNECT)
 
 # --- Wifi ---
 if [ -n "$SSID" ] && [ -n "$PSK" ] && [ "$PSK" != "***opgeslagen***" ]; then
@@ -67,5 +67,15 @@ if [ "${SSH,,}" = "aan" ]; then systemctl enable --now --no-block ssh.service >/
 else systemctl disable --now --no-block ssh.service >/dev/null 2>&1 || true; fi
 if [ "${UPD,,}" = "uit" ]; then systemctl disable --now --no-block iptv-update.timer >/dev/null 2>&1 || true
 else systemctl enable --now --no-block iptv-update.timer >/dev/null 2>&1 || true; fi
+
+# --- Raspberry Pi Connect ---
+if [ "${CONNECT,,}" = "uit" ]; then
+	systemctl disable --now --no-block iptv-connect.service >/dev/null 2>&1 || true
+	if id beheer >/dev/null 2>&1 && command -v rpi-connect >/dev/null; then
+		runuser -u beheer -- env XDG_RUNTIME_DIR="/run/user/$(id -u beheer)" rpi-connect off >/dev/null 2>&1 &
+	fi
+else
+	systemctl enable --now --no-block iptv-connect.service >/dev/null 2>&1 || true
+fi
 
 exit 0

@@ -217,6 +217,7 @@ function renderSettings() {
     { label: "Ondertitels", value: s.subtitles_enabled ? "Aan (als ze beschikbaar zijn)" : "Uit (aanzetten met rode knop tijdens kijken)", action: "subs" },
     { label: "Ondertiteltaal", value: (s.subtitle_languages || []).join(" → "), action: "sublang" },
     { label: "Grootte ondertitels", value: String(s.subtitle_size), action: "subsize" },
+    { label: "Raspberry Pi Connect", value: connectText(st.connect) },
     { label: "Versie", value: st.version },
   ];
   S.settingsRows = rows;
@@ -224,6 +225,14 @@ function renderSettings() {
   $("#items").innerHTML = rows.map((r, i) => `<div class="row set ${i === S.itemIdx ? "sel" : ""}"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join("");
   $("#detail").innerHTML = `<h2>Hoe koppelen?</h2><p class="muted">Ga naar het portaal, log in met Device ID en sleutel en voeg daar je playlists toe.
     Wijzigingen komen binnen een minuut op de tv. Ondertitel-instellingen uit het portaal gaan voor op wat je hier kiest.</p>`;
+}
+function connectText(c) {
+  const s = (c && c.state) || "off";
+  if (s === "linked") return "Gekoppeld — beheer op afstand via connect.raspberrypi.com";
+  if (s === "pending" && c.url) return `Nog niet gekoppeld: open ${c.url} op je telefoon en log in met je Raspberry Pi ID`;
+  if (s === "starting") return "Bezig met starten…";
+  if (s === "missing") return "Niet geïnstalleerd";
+  return "Uit (zet CONNECT=aan in iptv-config.txt)";
 }
 async function settingsAction(row) {
   const s = S.status.settings;

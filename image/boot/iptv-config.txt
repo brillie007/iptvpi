@@ -22,6 +22,9 @@ NAAM=iptvpi
 TIJDZONE=Europe/Amsterdam
 # Interface 2x zo groot als de Pi op een 4K-resolutie staat: 2
 SCHAAL=1
+# Beheer op afstand via Raspberry Pi Connect (connect.raspberrypi.com). aan / uit
+# De koppellink verschijnt op de tv onder Instellingen.
+CONNECT=aan
 # Beheer op afstand via SSH (gebruiker: beheer). aan / uit
 SSH=uit
 # Automatische updates van de app. aan / uit

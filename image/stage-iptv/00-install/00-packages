@@ -9,3 +9,4 @@ rfkill
 fonts-dejavu-core
 fonts-noto-color-emoji
 unattended-upgrades
+rpi-connect-lite

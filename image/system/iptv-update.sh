@@ -42,7 +42,7 @@ if [ -d "$APP/system" ]; then
 		[ -f "$u" ] || continue
 		dest="/etc/systemd/system/$(basename "$u")"
 		cp "$u" "$dest"
-		sed -i "s/@UID@/$(id -u iptv)/" "$dest"
+		sed -i "s/@UID@/$(id -u iptv)/; s/@BUID@/$(id -u beheer 2>/dev/null || echo 1000)/" "$dest"
 	done
 	systemctl daemon-reload
 fi
