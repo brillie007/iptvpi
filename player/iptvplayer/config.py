@@ -14,6 +14,10 @@ PORTAL_URL = os.environ.get("IPTV_PORTAL_URL", "").rstrip("/")
 PORTAL_SYNC_URL = os.environ.get("IPTV_PORTAL_SYNC_URL", "").strip()  # optioneel; anders via portal.json
 LISTEN_HOST = os.environ.get("IPTV_LISTEN_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("IPTV_LISTEN_PORT", "8080"))
+# Bediening vanaf pc/telefoon in het thuisnetwerk (koppelen met de sleutel van de tv)
+REMOTE_ENABLED = os.environ.get("IPTV_REMOTE", "1").lower() not in ("0", "uit", "off", "no", "false")
+REMOTE_HOST = os.environ.get("IPTV_REMOTE_HOST", "0.0.0.0")
+REMOTE_PORT = int(os.environ.get("IPTV_REMOTE_PORT", "8091"))
 MPV_BIN = os.environ.get("IPTV_MPV_BIN", "mpv")
 MPV_CONFIG_DIR = os.environ.get("IPTV_MPV_CONFIG_DIR", str(Path(__file__).resolve().parent.parent / "mpv"))
 PORTAL_POLL_SECONDS = int(os.environ.get("IPTV_PORTAL_POLL", "60"))
@@ -66,6 +70,9 @@ def load_state() -> dict:
         if "device_key" not in state:
             # Korte code die op de tv staat; nodig om in het portaal in te loggen.
             state["device_key"] = f"{secrets.randbelow(10**6):06d}"
+            changed = True
+        if "remote_secret" not in state:
+            state["remote_secret"] = secrets.token_hex(32)
             changed = True
         if "settings" not in state:
             state["settings"] = dict(DEFAULT_SETTINGS)

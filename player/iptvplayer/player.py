@@ -82,6 +82,7 @@ class Player:
     def status(self):
         running = self.dry_run and self.item is not None or (self.proc is not None and self.proc.poll() is None)
         return {"playing": bool(running), "item_id": self.item["id"] if self.item else None,
+                "kind": self.item["kind"] if self.item else None,
                 "title": self.title, "position": self.position, "duration": self.duration,
                 "error": self.error, "dry_run": self.dry_run}
 
@@ -124,6 +125,9 @@ class Player:
             "pause": ["cycle", "pause"],
             "seek_fwd": ["seek", "30"],
             "seek_back": ["seek", "-10"],
+            "vol_up": ["add", "volume", "5"],
+            "vol_down": ["add", "volume", "-5"],
+            "mute": ["cycle", "mute"],
         }
         if name in ("zap_next", "zap_prev"):
             self._zap(1 if name == "zap_next" else -1)

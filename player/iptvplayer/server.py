@@ -1,7 +1,10 @@
 """Lokale webserver: serveert de tv-interface en een JSON-API."""
+import hashlib
+import hmac
 import json
 import logging
 import mimetypes
+import socket
 import threading
 import time
 import urllib.parse
@@ -13,6 +16,8 @@ from .net import FetchError
 from .player import Player
 
 log = logging.getLogger("server")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("image/svg+xml", ".svg")
 WEB = Path(__file__).resolve().parent / "web"
 player = Player()
 
@@ -25,6 +30,27 @@ def connect_status():
         return {"state": "off"}
 
 
+def local_ip():
+    """IP-adres van de Pi in het thuisnetwerk (zonder echt verkeer te sturen)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))
+        return s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def remote_info():
+    if not config.REMOTE_ENABLED:
+        return None
+    ip = local_ip()
+    return {"port": config.REMOTE_PORT, "ip": ip,
+            "url": f"http://{ip}:{config.REMOTE_PORT}" if ip else None,
+            "host_url": f"http://{socket.gethostname()}.local:{config.REMOTE_PORT}"}
+
+
 def api_status():
     state = config.load_state()
     return {
@@ -34,6 +60,7 @@ def api_status():
                     for s in catalog.current_source_cfgs()],
         "sync": catalog.status, "settings": state["settings"], "player": player.status(),
         "time": int(time.time()), "version": portal.VERSION, "connect": connect_status(),
+        "remote": remote_info(),
     }
 
 
@@ -88,7 +115,11 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/status":
                     return self._json(api_status())
                 if path == "/api/categories":
-                    return self._json(catalog.categories(q.get("kind", "live")))
+                    names = {c["id"]: c.get("name") or c["id"] for c in catalog.current_source_cfgs()}
+                    cats = catalog.categories(q.get("kind", "live"))
+                    for c in cats:
+                        c["source_name"] = names.get(c["source_id"], c["source_id"])
+                    return self._json(cats)
                 if path == "/api/items":
                     return self._json(catalog.items(
                         kind=q.get("kind"), category=q.get("category"), q=q.get("q"),
@@ -144,7 +175,99 @@ class Handler(BaseHTTPRequestHandler):
         self._route("POST")
 
 
+# ---------------- bediening vanaf pc/telefoon ----------------
+REMOTE_GET = {"/api/categories", "/api/items", "/api/series", "/api/item", "/api/player", "/api/epg"}
+REMOTE_POST = {"/api/play", "/api/player/command", "/api/player/track", "/api/favorite"}
+_fails: dict[str, list[float]] = {}
+_fails_lock = threading.Lock()
+FAIL_MAX, FAIL_WINDOW = 10, 15 * 60
+
+
+def remote_token():
+    """Afgeleid van de sleutel: verandert de sleutel, dan moet de pc opnieuw koppelen."""
+    st = config.load_state()
+    return hmac.new(bytes.fromhex(st["remote_secret"]), st["device_key"].encode(), hashlib.sha256).hexdigest()
+
+
+class RemoteHandler(Handler):
+    """Serveert alleen de pc-bediening en een beperkte set API-routes, na koppelen."""
+
+    def _authed(self):
+        c = self.headers.get("Cookie") or ""
+        for part in c.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "iptv_remote" and hmac.compare_digest(v.encode(), remote_token().encode()):
+                return True
+        return False
+
+    def _security_headers(self):
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+
+    def end_headers(self):
+        self._security_headers()
+        super().end_headers()
+
+    def _login(self):
+        ip = self.client_address[0]
+        now = time.time()
+        with _fails_lock:
+            recent = [t for t in _fails.get(ip, []) if now - t < FAIL_WINDOW]
+            _fails[ip] = recent
+            if len(recent) >= FAIL_MAX:
+                return self._json({"error": "Te veel pogingen. Probeer het over 15 minuten opnieuw."}, 429)
+        key = str(self._body().get("key", "")).strip()
+        st = config.load_state()
+        if not hmac.compare_digest(key.encode(), st["device_key"].encode()):
+            with _fails_lock:
+                _fails.setdefault(ip, []).append(now)
+            return self._json({"error": "Onjuiste sleutel. Kijk op de tv onder Instellingen."}, 403)
+        body = json.dumps({"ok": True, "device_id": st["device_id"]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Set-Cookie", f"iptv_remote={remote_token()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _route(self, method):
+        path = urllib.parse.urlsplit(self.path).path
+        if method == "GET":
+            if path in ("/", "/index.html", "/remote"):
+                return self._static("remote.html")
+            if path in ("/manifest.webmanifest", "/static/remote.js", "/static/remote.css", "/static/icon.svg"):
+                return self._static(path.rsplit("/", 1)[1])
+            if path == "/api/remote/whoami":
+                st = config.load_state()
+                return self._json({"paired": self._authed(), "name": socket.gethostname(),
+                                   "version": portal.VERSION,
+                                   "device_id": st["device_id"] if self._authed() else None})
+        # Alles wat iets wijzigt moet deze kopregel hebben: een andere website kan die niet meesturen.
+        if method == "POST" and self.headers.get("X-IPTV-Remote") != "1":
+            return self._json({"error": "Verboden"}, 403)
+        if method == "POST" and path == "/api/remote/login":
+            return self._login()
+        if (method == "GET" and path in REMOTE_GET) or (method == "POST" and path in REMOTE_POST):
+            if not self._authed():
+                return self._json({"error": "Niet gekoppeld"}, 401)
+            return super()._route(method)
+        self.send_error(404)
+
+
+def serve_remote():
+    try:
+        srv = ThreadingHTTPServer((config.REMOTE_HOST, config.REMOTE_PORT), RemoteHandler)
+    except OSError as e:
+        log.warning("Pc-bediening niet gestart: %s", e)
+        return
+    srv.daemon_threads = True
+    log.info("Pc-bediening op poort %d", config.REMOTE_PORT)
+    srv.serve_forever()
+
+
 def serve():
+    if config.REMOTE_ENABLED:
+        threading.Thread(target=serve_remote, daemon=True, name="remote").start()
     srv = ThreadingHTTPServer((config.LISTEN_HOST, config.LISTEN_PORT), Handler)
     srv.daemon_threads = True
     log.info("Interface op http://%s:%d", config.LISTEN_HOST, config.LISTEN_PORT)

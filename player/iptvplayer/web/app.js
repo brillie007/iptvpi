@@ -217,6 +217,7 @@ function renderSettings() {
     { label: "Ondertitels", value: s.subtitles_enabled ? "Aan (als ze beschikbaar zijn)" : "Uit (aanzetten met rode knop tijdens kijken)", action: "subs" },
     { label: "Ondertiteltaal", value: (s.subtitle_languages || []).join(" → "), action: "sublang" },
     { label: "Grootte ondertitels", value: String(s.subtitle_size), action: "subsize" },
+    { label: "Bediening via pc", value: st.remote ? `Open ${st.remote.url || st.remote.host_url} in Edge of Chrome — sleutel ${st.device_key}` : "Uit (zet PC_BEDIENING=aan in iptv-config.txt)" },
     { label: "Raspberry Pi Connect", value: connectText(st.connect) },
     { label: "Versie", value: st.version },
   ];
