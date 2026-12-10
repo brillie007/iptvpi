@@ -1,0 +1,274 @@
+"""Bronnen synchroniseren naar de catalogus en de catalogus doorzoeken."""
+import hashlib
+import json
+import logging
+import threading
+import time
+
+from . import config, db, epg
+from .net import FetchError
+from .sources import make_source
+
+log = logging.getLogger("catalog")
+
+_sources = {}         # source_id -> (signature, Source)
+_sync_lock = threading.Lock()
+status = {"running": False, "message": "", "last": 0, "errors": {}}
+
+
+def _signature(cfg: dict) -> str:
+    return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def current_source_cfgs() -> list:
+    state = config.load_state()
+    cfgs = state.get("sources") or []
+    if not cfgs and not config.PORTAL_URL:
+        cfgs = config.local_sources()
+    out = []
+    for i, c in enumerate(cfgs):
+        c = dict(c)
+        c.setdefault("id", f"s{i + 1}")
+        c["id"] = str(c["id"])
+        if c.get("enabled", True):
+            out.append(c)
+    return out
+
+
+def get_source(source_id: str):
+    for cfg in current_source_cfgs():
+        if cfg["id"] == source_id:
+            sig = _signature(cfg)
+            cached = _sources.get(source_id)
+            if cached and cached[0] == sig:
+                return cached[1]
+            src = make_source(cfg)
+            _sources[source_id] = (sig, src)
+            return src
+    raise FetchError("Bron bestaat niet meer")
+
+
+def _store(source_id, cats, items):
+    c = db.conn()
+    c.execute("DELETE FROM categories WHERE source_id=?", (source_id,))
+    c.execute("DELETE FROM items WHERE source_id=?", (source_id,))
+    c.executemany(
+        "INSERT OR REPLACE INTO categories(id,source_id,kind,name,ext_id,sort,loaded) VALUES(?,?,?,?,?,?,?)",
+        [(f"{source_id}:{k['kind']}:{k['ext_id']}", source_id, k["kind"], k["name"], k["ext_id"], i,
+          k.get("loaded", 1)) for i, k in enumerate(cats)])
+    _insert_items(source_id, items)
+
+
+def _insert_items(source_id, items):
+    db.conn().executemany(
+        "INSERT OR REPLACE INTO items(id,source_id,kind,category_id,name,logo,number,epg_id,ref,extra,sort) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        [(f"{source_id}:{it['kind']}:{it['ext_id']}", source_id, it["kind"],
+          f"{source_id}:{_cat_kind(it)}:{it['cat']}", it["name"], it.get("logo"), it.get("number"),
+          it.get("epg_id"), it.get("ref"), json.dumps(it.get("extra") or {}), i) for i, it in enumerate(items)])
+
+
+def _cat_kind(it):
+    # Bij Stalker kan een serie in een film-categorie staan; categorie-soort volgt de categorie.
+    return it.get("cat_kind") or it["kind"]
+
+
+def sync_all(force=False):
+    """Haalt alle bronnen op die gewijzigd of verouderd zijn, daarna de EPG."""
+    if not _sync_lock.acquire(blocking=False):
+        return False
+    try:
+        status.update(running=True, message="Bronnen bijwerken…", errors={})
+        cfgs = current_source_cfgs()
+        ids = {c["id"] for c in cfgs}
+        c = db.conn()
+        # Opruimen van verwijderde bronnen
+        for r in db.rows("SELECT source_id FROM sources_meta"):
+            if r["source_id"] not in ids:
+                for t in ("categories", "items", "sources_meta"):
+                    c.execute(f"DELETE FROM {t} WHERE source_id=?", (r["source_id"],))
+        c.commit()
+        changed = False
+        for cfg in cfgs:
+            sig = _signature(cfg)
+            meta = db.one("SELECT * FROM sources_meta WHERE source_id=?", (cfg["id"],))
+            fresh = meta and meta["signature"] == sig and meta["status"] == "ok" and \
+                time.time() - (meta["last_sync"] or 0) < config.SOURCE_REFRESH_HOURS * 3600
+            if fresh and not force:
+                continue
+            status["message"] = f"Laden: {cfg.get('name') or cfg['id']}"
+            try:
+                src = get_source(cfg["id"])
+                cats, items = src.sync()
+                # Stalker: categorie-soort meegeven voor items die als serie in een VOD-categorie staan
+                _store(cfg["id"], cats, items)
+                c.execute("INSERT OR REPLACE INTO sources_meta VALUES(?,?,?,?)",
+                          (cfg["id"], sig, int(time.time()), "ok"))
+                c.commit()
+                changed = True
+                log.info("Bron %s: %d categorieën, %d items", cfg["id"], len(cats), len(items))
+            except Exception as e:  # noqa: BLE001
+                c.rollback()
+                log.warning("Bron %s mislukt: %s", cfg["id"], e)
+                status["errors"][cfg["id"]] = str(e)
+                c.execute("INSERT OR REPLACE INTO sources_meta VALUES(?,?,?,?)",
+                          (cfg["id"], sig, int(time.time()), f"fout: {e}"))
+                c.commit()
+        if changed or force or _epg_stale():
+            status["message"] = "Gids (EPG) bijwerken…"
+            urls = []
+            for cfg in cfgs:
+                try:
+                    urls += get_source(cfg["id"]).epg_urls()
+                except Exception:  # noqa: BLE001
+                    pass
+            epg.refresh(list(dict.fromkeys(urls)))
+            _epg_mark()
+        status.update(message="Klaar", last=int(time.time()))
+        return True
+    finally:
+        status["running"] = False
+        _sync_lock.release()
+
+
+_epg_last = [0.0]
+
+
+def _epg_stale():
+    return time.time() - _epg_last[0] > 6 * 3600
+
+
+def _epg_mark():
+    _epg_last[0] = time.time()
+
+
+def sync_async(force=False):
+    threading.Thread(target=sync_all, kwargs={"force": force}, daemon=True).start()
+
+
+# ---------- opvragen ----------
+
+def _decode(item):
+    if item and isinstance(item.get("extra"), str):
+        try:
+            item["extra"] = json.loads(item["extra"])
+        except ValueError:
+            item["extra"] = {}
+    return item
+
+
+def categories(kind: str):
+    if kind == "favorites":
+        return []
+    return db.rows(
+        "SELECT c.id, c.name, c.source_id, c.loaded, "
+        "(SELECT COUNT(*) FROM items i WHERE i.category_id=c.id) AS count "
+        "FROM categories c WHERE c.kind=? ORDER BY c.source_id, c.sort", (kind,))
+
+
+def ensure_loaded(category_id: str):
+    cat = db.one("SELECT * FROM categories WHERE id=?", (category_id,))
+    if not cat or cat["loaded"]:
+        return
+    src = get_source(cat["source_id"])
+    items = src.load_category(cat["kind"], cat["ext_id"])
+    for it in items:
+        it["cat_kind"] = cat["kind"]
+    _insert_items(cat["source_id"], items)
+    db.conn().execute("UPDATE categories SET loaded=1 WHERE id=?", (category_id,))
+    db.conn().commit()
+
+
+def items(kind=None, category=None, q=None, offset=0, limit=200):
+    sql = ("SELECT i.id,i.kind,i.name,i.logo,i.number,i.epg_id,i.category_id,i.extra,"
+           "(f.item_id IS NOT NULL) AS fav FROM items i LEFT JOIN favorites f ON f.item_id=i.id")
+    where, params = [], []
+    if kind == "favorites":
+        where.append("f.item_id IS NOT NULL")
+    elif kind:
+        where.append("i.category_id IN (SELECT id FROM categories WHERE kind=?)")
+        params.append(kind)
+    if category:
+        ensure_loaded(category)
+        where.append("i.category_id=?")
+        params.append(category)
+    if q:
+        where.append("i.name LIKE ?")
+        params.append(f"%{q}%")
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    order = "f.added" if kind == "favorites" else "i.source_id, COALESCE(i.number, 999999), i.sort"
+    sql += f" ORDER BY {order} LIMIT ? OFFSET ?"
+    params += [limit, offset]
+    out = [_decode(r) for r in db.rows(sql, params)]
+    for r in out:
+        if r["kind"] == "live":
+            r["now"] = (epg.now_next(r["epg_id"], 1) or [None])[0]
+    return out
+
+
+def get_item(item_id: str):
+    return _decode(db.one("SELECT * FROM items WHERE id=?", (item_id,)))
+
+
+def neighbour(item_id: str, step: int):
+    """Volgende/vorige zender in dezelfde categorie (voor zappen)."""
+    it = db.one("SELECT category_id FROM items WHERE id=?", (item_id,))
+    if not it:
+        return None
+    ids = [r["id"] for r in db.rows(
+        "SELECT id FROM items WHERE category_id=? ORDER BY COALESCE(number,999999), sort", (it["category_id"],))]
+    if item_id not in ids or len(ids) < 2:
+        return None
+    return get_item(ids[(ids.index(item_id) + step) % len(ids)])
+
+
+def toggle_favorite(item_id: str) -> bool:
+    c = db.conn()
+    if db.one("SELECT 1 AS x FROM favorites WHERE item_id=?", (item_id,)):
+        c.execute("DELETE FROM favorites WHERE item_id=?", (item_id,))
+        fav = False
+    else:
+        c.execute("INSERT INTO favorites VALUES(?,?)", (item_id, int(time.time())))
+        fav = True
+    c.commit()
+    return fav
+
+
+def item_epg(item_id: str):
+    it = get_item(item_id)
+    if not it:
+        return []
+    rows = epg.now_next(it.get("epg_id"), 8)
+    if not rows:
+        try:
+            rows = get_source(it["source_id"]).short_epg(it) or []
+        except Exception:  # noqa: BLE001
+            rows = []
+    return rows
+
+
+def series_info(item_id: str):
+    it = get_item(item_id)
+    if not it:
+        raise FetchError("Onbekende serie")
+    info = get_source(it["source_id"]).series_info(it)
+    info["name"] = it["name"]
+    info["logo"] = it.get("logo")
+    return info
+
+
+def save_progress(item_id, pos, dur):
+    if not item_id or not dur or dur < 300:
+        return
+    c = db.conn()
+    if pos > dur - 120:  # bijna uitgekeken -> niet meer hervatten
+        c.execute("DELETE FROM progress WHERE item_id=?", (item_id,))
+    else:
+        c.execute("INSERT OR REPLACE INTO progress VALUES(?,?,?,?)", (item_id, pos, dur, int(time.time())))
+    c.commit()
+
+
+def get_progress(item_id):
+    r = db.one("SELECT position FROM progress WHERE item_id=?", (item_id,))
+    return r["position"] if r else 0
