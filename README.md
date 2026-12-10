@@ -11,6 +11,10 @@ waarop je per apparaat je playlists beheert.
 - **Favorieten** (gele knop), **zoeken** met een schermtoetsenbord
 - **LG-afstandsbediening** via HDMI-CEC (SimpLink), geen extra afstandsbediening nodig
 - **Portaal:** inloggen met Device ID + sleutel van de tv, max. 4 playlists per apparaat
+- **Bediening vanaf de pc:** open `http://<ip-van-de-pi>:8091` in Edge of Chrome (het adres staat
+  op de tv onder Instellingen), koppel met de sleutel en kies films, series of zenders met de muis.
+  In Edge: menu **⋯ → Apps → Deze site installeren als app** voor een eigen Windows-app.
+  Alleen in je thuisnetwerk; uitzetten met `PC_BEDIENING=uit` in `iptv-config.txt`
 
 > De app levert zelf geen zenders of content; gebruikers voegen hun eigen playlists toe.
 

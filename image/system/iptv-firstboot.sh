@@ -18,7 +18,7 @@ set_env() {  # set_env SLEUTEL waarde
 
 SSID=$(get WIFI_SSID); PSK=$(get WIFI_PASSWORD); COUNTRY=$(get WIFI_COUNTRY)
 PORTAL=$(get PORTAL_URL); PORT=$(get HDMI_POORT); NAME=$(get NAAM); TZ_=$(get TIJDZONE)
-SCALE=$(get SCHAAL); SSH=$(get SSH); UPD=$(get UPDATES); CONNECT=$(get CONNECT)
+SCALE=$(get SCHAAL); SSH=$(get SSH); UPD=$(get UPDATES); CONNECT=$(get CONNECT); REMOTE=$(get PC_BEDIENING)
 
 # --- Wifi ---
 if [ -n "$SSID" ] && [ -n "$PSK" ] && [ "$PSK" != "***opgeslagen***" ]; then
@@ -49,6 +49,9 @@ fi
 
 # --- Schaal interface ---
 [[ "$SCALE" =~ ^[0-9.]+$ ]] && set_env IPTV_UI_SCALE "$SCALE"
+
+# --- Bediening vanaf pc/telefoon ---
+if [ "${REMOTE,,}" = "uit" ]; then set_env IPTV_REMOTE 0; elif [ -n "$REMOTE" ]; then set_env IPTV_REMOTE 1; fi
 
 # --- Naam en tijdzone ---
 if [[ "$NAME" =~ ^[a-zA-Z0-9-]{1,40}$ ]] && [ "$(cat /etc/hostname 2>/dev/null)" != "$NAME" ]; then

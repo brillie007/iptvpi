@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPTVPi</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0f1115">
+<link rel="stylesheet" href="/static/remote.css">
+</head>
+<body>
+<div id="pair" class="hidden">
+  <div class="paircard">
+    <img src="/static/icon.svg" alt="" width="64" height="64">
+    <h1>IPTVPi koppelen</h1>
+    <p>Voer de 6-cijferige sleutel in die op de tv staat, onder <b>Instellingen</b>.</p>
+    <form id="pairform">
+      <input id="pairkey" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000" pattern="[0-9]{6}" required>
+      <button type="submit">Koppelen</button>
+    </form>
+    <div id="pairerr" class="err"></div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <aside>
+    <div class="brand"><img src="/static/icon.svg" alt="" width="28" height="28"> IPTVPi</div>
+    <nav id="views">
+      <button data-kind="movie" class="on">Films</button>
+      <button data-kind="series">Series</button>
+      <button data-kind="live">Live tv</button>
+      <button data-kind="favorites">Favorieten</button>
+    </nav>
+    <div class="catlabel">Categorieën</div>
+    <div id="cats"></div>
+  </aside>
+  <main>
+    <header>
+      <input id="search" type="search" placeholder="Zoeken in films, series en zenders…">
+      <span id="count" class="muted"></span>
+    </header>
+    <div id="grid"></div>
+    <div id="more" class="muted"></div>
+  </main>
+  <footer id="np" class="hidden">
+    <div class="nptitle"><span class="dot"></span><span id="nptext"></span><span id="nptime" class="muted"></span></div>
+    <div class="npbtns">
+      <button data-cmd="seek_back" title="10 seconden terug">⟲ 10s</button>
+      <button data-cmd="pause" title="Pauze / verder">⏯</button>
+      <button data-cmd="seek_fwd" title="30 seconden vooruit">30s ⟳</button>
+      <button data-cmd="zap_prev" class="liveonly" title="Vorige zender">▲ Zender</button>
+      <button data-cmd="zap_next" class="liveonly" title="Volgende zender">▼ Zender</button>
+      <button data-cmd="vol_down" title="Zachter">🔉</button>
+      <button data-cmd="vol_up" title="Harder">🔊</button>
+      <button data-cmd="mute" title="Geluid aan/uit">🔇</button>
+      <select id="subsel" title="Ondertitels"></select>
+      <select id="audsel" title="Audiospoor"></select>
+      <button data-cmd="stop" class="stop" title="Stoppen">■ Stop</button>
+    </div>
+  </footer>
+</div>
+
+<div id="modal" class="hidden"><div class="mbox" id="mbox"></div></div>
+<div id="toast" class="hidden"></div>
+<script src="/static/remote.js"></script>
+</body>
+</html>

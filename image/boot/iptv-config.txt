@@ -22,6 +22,9 @@ NAAM=iptvpi
 TIJDZONE=Europe/Amsterdam
 # Interface 2x zo groot als de Pi op een 4K-resolutie staat: 2
 SCHAAL=1
+# Films en series kiezen vanaf je pc of telefoon (thuisnetwerk, poort 8091). aan / uit
+# Het adres staat op de tv onder Instellingen; koppelen met de sleutel van de tv.
+PC_BEDIENING=aan
 # Beheer op afstand via Raspberry Pi Connect (connect.raspberrypi.com). aan / uit
 # De koppellink verschijnt op de tv onder Instellingen.
 CONNECT=aan

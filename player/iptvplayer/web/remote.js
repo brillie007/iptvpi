@@ -1,0 +1,215 @@
+/* IPTVPi pc-bediening: bladeren door films, series en zenders en ze op de tv afspelen. */
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const PAGE = 120;
+const S = { kind: "movie", cat: null, q: "", items: [], offset: 0, done: false, loading: false, cats: [], playing: null };
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-IPTV-Remote": "1" }, body: JSON.stringify(body),
+  };
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { showPair(); throw new Error("Niet gekoppeld"); }
+  if (!r.ok) throw new Error(data.error || `Fout ${r.status}`);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, ms = 2500) {
+  const t = $("#toast");
+  t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), ms);
+}
+const mmss = (s) => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+
+/* ---------- koppelen ---------- */
+function showPair() { $("#app").classList.add("hidden"); $("#pair").classList.remove("hidden"); $("#pairkey").focus(); }
+$("#pairform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("#pairerr").textContent = "";
+  try {
+    await api("/api/remote/login", { key: $("#pairkey").value.trim() });
+    start();
+  } catch (e) { $("#pairerr").textContent = e.message; }
+});
+
+/* ---------- lijsten ---------- */
+async function loadCats() {
+  $("#cats").innerHTML = "";
+  S.cats = S.kind === "favorites" ? [] : await api(`/api/categories?kind=${S.kind}`).catch(() => []);
+  const all = `<div class="cat ${S.cat ? "" : "on"}" data-id=""><span>Alles</span><span></span></div>`;
+  const multi = new Set(S.cats.map((c) => c.source_id)).size > 1;
+  $("#cats").innerHTML = all + S.cats.map((c) =>
+    `<div class="cat ${S.cat === c.id ? "on" : ""}" data-id="${esc(c.id)}"><span>${esc(c.name)}${multi ? ` <small class="muted">· ${esc(c.source_name || c.source_id)}</small>` : ""}</span><span>${c.loaded ? c.count : ""}</span></div>`).join("");
+}
+
+async function loadItems(reset) {
+  if (S.loading || (!reset && S.done)) return;
+  if (reset) { S.items = []; S.offset = 0; S.done = false; $("#grid").innerHTML = ""; }
+  S.loading = true; $("#more").textContent = "Laden…";
+  const p = new URLSearchParams({ kind: S.kind, offset: S.offset, limit: PAGE });
+  if (S.cat) p.set("category", S.cat);
+  if (S.q) p.set("q", S.q);
+  try {
+    const rows = await api(`/api/items?${p}`);
+    S.items.push(...rows); S.offset += rows.length; S.done = rows.length < PAGE;
+    render(rows);
+    $("#more").textContent = S.items.length ? (S.done ? "" : "Scroll voor meer…") : "Niets gevonden.";
+    $("#count").textContent = S.items.length ? `${S.items.length}${S.done ? "" : "+"} titels` : "";
+  } catch (e) { $("#more").textContent = e.message; }
+  S.loading = false;
+}
+
+function render(rows) {
+  $("#grid").classList.toggle("list", S.kind === "live");
+  const start = S.items.length - rows.length;
+  $("#grid").insertAdjacentHTML("beforeend", rows.map((it, i) => {
+    const idx = start + i;
+    if (it.kind === "live") {
+      const now = it.now ? `<div class="muted">${esc(it.now.title || "")}</div>` : "";
+      return `<div class="card ch" data-i="${idx}">${it.number ? `<span class="num">${it.number}</span>` : ""}
+        ${it.logo ? `<img src="${esc(it.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<div class="logo"></div>`}
+        <div class="info"><div>${it.fav ? '<span class="fav">★</span> ' : ""}${esc(it.name)}</div>${now}</div></div>`;
+    }
+    const img = it.logo ? `style="background-image:url('${esc(it.logo).replace(/'/g, "%27")}')"` : "";
+    return `<div class="card" data-i="${idx}"><div class="poster" ${img}>${it.logo ? "" : it.kind === "series" ? "▤" : "🎬"}</div>
+      <div class="t" title="${esc(it.name)}">${it.fav ? '<span class="fav">★</span> ' : ""}${esc(it.name)}</div></div>`;
+  }).join(""));
+}
+
+/* ---------- detail ---------- */
+function openModal(html) { $("#mbox").innerHTML = `<button class="close" title="Sluiten">✕</button>` + html; $("#modal").classList.remove("hidden"); }
+function closeModal() { $("#modal").classList.add("hidden"); $("#mbox").innerHTML = ""; }
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.classList.contains("close")) closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+async function play(item, episode, resume = true) {
+  toast(`Starten op de tv: ${item.name}${episode ? " – " + (episode.name || "") : ""}`);
+  try { await api("/api/play", { item_id: item.id, episode: episode || null, resume }); closeModal(); pollPlayer(); }
+  catch (e) { toast(`Afspelen mislukt: ${e.message}`, 5000); }
+}
+
+async function toggleFav(item) {
+  const r = await api("/api/favorite", { item_id: item.id });
+  item.fav = r.fav;
+  toast(r.fav ? "★ Toegevoegd aan favorieten" : "Verwijderd uit favorieten");
+}
+
+async function openMovie(item) {
+  const info = await api(`/api/item?id=${encodeURIComponent(item.id)}`).catch(() => item);
+  const ex = info.extra || {};
+  const meta = [ex.year, ex.rating ? "★ " + ex.rating : "", ex.duration].filter(Boolean).join(" · ");
+  openModal(`${info.logo ? `<img class="big" src="${esc(info.logo)}" alt="" referrerpolicy="no-referrer">` : ""}
+    <div><h2>${esc(info.name)}</h2><div class="muted">${esc(meta)}</div>
+    <p>${esc(ex.plot || "")}</p>
+    <div class="acts">
+      ${info.resume > 60 ? `<button class="play" id="m-resume">▶ Verder kijken (${mmss(info.resume)})</button><button id="m-start">⟲ Vanaf het begin</button>`
+                         : `<button class="play" id="m-start">▶ Afspelen op tv</button>`}
+      <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button>
+    </div></div>`);
+  $("#m-resume")?.addEventListener("click", () => play(item, null, true));
+  $("#m-start").addEventListener("click", () => play(item, null, false));
+  $("#m-fav").addEventListener("click", () => toggleFav(item).then(closeModal));
+}
+
+async function openSeries(item) {
+  openModal(`<div><h2>${esc(item.name)}</h2><div class="muted">Afleveringen laden…</div></div>`);
+  let info;
+  try { info = await api(`/api/series?id=${encodeURIComponent(item.id)}`); }
+  catch (e) { openModal(`<div><h2>${esc(item.name)}</h2><div class="err">${esc(e.message)}</div></div>`); return; }
+  if (!info.seasons?.length) { openModal(`<div><h2>${esc(item.name)}</h2><div class="muted">Geen afleveringen gevonden.</div></div>`); return; }
+  const show = (si) => {
+    const season = info.seasons[si];
+    openModal(`${info.logo ? `<img class="big" src="${esc(info.logo)}" alt="" referrerpolicy="no-referrer">` : ""}
+      <div style="flex:1;min-width:0"><h2>${esc(info.name)}</h2><p class="muted">${esc(info.plot || "")}</p>
+      <div class="seasons">${info.seasons.map((s, i) => `<button data-s="${i}" class="${i === si ? "on" : ""}">${esc(s.name)}</button>`).join("")}
+        <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button></div>
+      <div>${season.episodes.map((e, i) => `<div class="ep" data-e="${i}"><span class="n">${esc(e.num ?? "")}</span><span>${esc(e.name)}</span><span class="d">${esc(e.duration || "")}</span><span>▶</span></div>`).join("")}</div></div>`);
+    $("#mbox").querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => show(+b.dataset.s)));
+    $("#mbox").querySelectorAll("[data-e]").forEach((r) => r.addEventListener("click", () => play(item, season.episodes[+r.dataset.e])));
+    $("#m-fav").addEventListener("click", () => toggleFav(item).then(closeModal));
+  };
+  show(0);
+}
+
+$("#grid").addEventListener("click", (e) => {
+  const c = e.target.closest(".card"); if (!c) return;
+  const it = S.items[+c.dataset.i]; if (!it) return;
+  if (it.kind === "live" || it.extra?.playable) play(it);
+  else if (it.kind === "series") openSeries(it);
+  else openMovie(it);
+});
+
+/* ---------- navigatie ---------- */
+$("#views").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#views button").forEach((x) => x.classList.toggle("on", x === b));
+  S.kind = b.dataset.kind; S.cat = null;
+  await loadCats(); loadItems(true);
+});
+$("#cats").addEventListener("click", (e) => {
+  const c = e.target.closest(".cat"); if (!c) return;
+  S.cat = c.dataset.id || null;
+  document.querySelectorAll("#cats .cat").forEach((x) => x.classList.toggle("on", x === c));
+  loadItems(true);
+});
+let searchTimer;
+$("#search").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { S.q = $("#search").value.trim(); loadItems(true); }, 350);
+});
+$("main").addEventListener("scroll", () => {
+  const m = $("main");
+  if (m.scrollTop + m.clientHeight > m.scrollHeight - 600) loadItems(false);
+});
+
+/* ---------- nu bezig ---------- */
+function trackLabel(t) { return [t.lang, t.title].filter(Boolean).join(" – ") || `Spoor ${t.id}`; }
+function fillTracks(sel, type, tracks, noneLabel) {
+  const list = tracks.filter((t) => t.type === type);
+  const cur = list.find((t) => t.selected);
+  const html = (noneLabel ? `<option value="">${noneLabel}</option>` : "") +
+    list.map((t) => `<option value="${t.id}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("");
+  if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+  if (!cur && noneLabel) sel.value = "";
+  sel.classList.toggle("hidden", !list.length);
+}
+let pollTimer;
+async function pollPlayer() {
+  clearTimeout(pollTimer);
+  try {
+    const st = await api("/api/player");
+    S.playing = st;
+    $("#np").classList.toggle("hidden", !st.playing);
+    if (st.playing) {
+      $("#nptext").textContent = st.title;
+      $("#nptime").textContent = st.duration ? `${mmss(st.position)} / ${mmss(st.duration)}` : "";
+      const live = st.kind ? st.kind === "live" : !st.duration;
+      document.querySelectorAll("#np .liveonly").forEach((b) => b.classList.toggle("hidden", !live));
+      document.querySelectorAll('#np [data-cmd^="seek"]').forEach((b) => b.classList.toggle("hidden", live));
+      fillTracks($("#subsel"), "sub", st.tracks || [], "Ondertitels uit");
+      fillTracks($("#audsel"), "audio", st.tracks || [], "");
+    }
+    if (st.error) toast(st.error, 5000);
+  } catch { /* stil */ }
+  pollTimer = setTimeout(pollPlayer, document.hidden ? 10000 : 2000);
+}
+$("#np").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-cmd]"); if (!b) return;
+  await api("/api/player/command", { command: b.dataset.cmd }).catch((err) => toast(err.message));
+  pollPlayer();
+});
+$("#subsel").addEventListener("change", (e) => api("/api/player/track", { type: "sub", id: e.target.value ? +e.target.value : null }));
+$("#audsel").addEventListener("change", (e) => api("/api/player/track", { type: "audio", id: +e.target.value }));
+
+/* ---------- start ---------- */
+async function start() {
+  const who = await fetch("/api/remote/whoami").then((r) => r.json()).catch(() => ({}));
+  if (!who.paired) return showPair();
+  document.title = `IPTVPi – ${who.name || ""}`;
+  $("#pair").classList.add("hidden"); $("#app").classList.remove("hidden");
+  await loadCats(); loadItems(true); pollPlayer();
+}
+start();
