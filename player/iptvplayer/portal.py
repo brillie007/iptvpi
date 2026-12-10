@@ -42,8 +42,11 @@ def sync_url():
     url = f"{config.PORTAL_URL}/api/device/sync"
     try:
         info = fetch_json(f"{config.PORTAL_URL}/portal.json", timeout=15)
-        if isinstance(info, dict) and str(info.get("sync_url", "")).startswith(("http://", "https://")):
-            url = info["sync_url"]
+        s = str(info.get("sync_url", "")) if isinstance(info, dict) else ""
+        if s.startswith(("http://", "https://")):
+            url = s
+        elif s.startswith("/"):
+            url = config.PORTAL_URL + s
     except FetchError:
         pass
     _sync_url.update(url=url, checked=time.time())

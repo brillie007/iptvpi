@@ -12,7 +12,7 @@ WIFI_PASSWORD=
 WIFI_COUNTRY=NL
 
 # --- Portaal waar je playlists beheert ---
-PORTAL_URL=
+PORTAL_URL=https://iptvpi-portaal.lovable.app
 
 # --- Geluid via HDMI-poort 0 (naast de voeding) of 1 ---
 HDMI_POORT=0
