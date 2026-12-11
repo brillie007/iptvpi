@@ -31,6 +31,7 @@ $("#pairform").addEventListener("submit", async (ev) => {
   $("#pairerr").textContent = "";
   try {
     await api("/api/remote/login", { key: $("#pairkey").value.trim() });
+    if (new URLSearchParams(location.search).get("next") === "tv") { location.href = "/tv"; return; }
     start();
   } catch (e) { $("#pairerr").textContent = e.message; }
 });
@@ -447,6 +448,7 @@ function updateNow(st) {
 async function start() {
   const who = await fetch("/api/remote/whoami").then((r) => r.json()).catch(() => ({}));
   if (!who.paired) return showPair();
+  if (new URLSearchParams(location.search).get("next") === "tv") { location.href = "/tv"; return; }
   document.title = `IPTVPi – ${who.name || ""}`;
   $("#pair").classList.add("hidden"); $("#app").classList.remove("hidden");
   await loadCats(); loadItems(true); pollPlayer();
