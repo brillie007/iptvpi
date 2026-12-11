@@ -129,9 +129,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/series":
                     return self._json(catalog.series_info(q["id"]))
                 if path == "/api/item":
-                    it = catalog.get_item(q["id"])
-                    if it:
-                        it["resume"] = catalog.get_progress(it["id"])
+                    it = catalog.item_details(q["id"])
                     return self._json(it or {}, 200 if it else 404)
                 if path == "/api/player":
                     st = player.status()

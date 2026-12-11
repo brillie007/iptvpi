@@ -64,6 +64,10 @@ footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; fle
 .mbox .big { width: 220px; flex: none; border-radius: 8px; align-self: flex-start; }
 .mbox h2 { margin: 0 0 6px; }
 .mbox p { line-height: 1.55; }
+.mbox { background-size: cover; background-position: center; }
+.mbox .meta { color: var(--accent); margin-bottom: 4px; }
+.mbox .credit { color: #c9cfdb; margin: 4px 0; }
+.mbox .credit span { color: var(--muted); display: inline-block; min-width: 56px; }
 .mbox .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 .mbox .play { background: var(--accent); color: #111; border: 0; font-weight: 600; }
 .seasons { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }

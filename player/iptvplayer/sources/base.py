@@ -32,6 +32,11 @@ class Source:
     def series_info(self, item: dict) -> dict:
         return {"seasons": []}
 
+    def details(self, item: dict) -> dict:
+        """Omschrijving en gegevens van een film/serie: plot, rating, year, genre, duration,
+        director, cast, country, backdrop. Standaard alleen wat al in de lijst zat."""
+        return {}
+
     def epg_urls(self) -> list:
         url = self.cfg.get("epg_url")
         return [url] if url else []

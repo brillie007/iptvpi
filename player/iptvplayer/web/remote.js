@@ -81,7 +81,7 @@ function render(rows) {
 
 /* ---------- detail ---------- */
 function openModal(html) { $("#mbox").innerHTML = `<button class="close" title="Sluiten">✕</button>` + html; $("#modal").classList.remove("hidden"); }
-function closeModal() { $("#modal").classList.add("hidden"); $("#mbox").innerHTML = ""; }
+function closeModal() { $("#modal").classList.add("hidden"); $("#mbox").innerHTML = ""; $("#mbox").style.backgroundImage = ""; }
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.classList.contains("close")) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
@@ -97,18 +97,32 @@ async function toggleFav(item) {
   toast(r.fav ? "★ Toegevoegd aan favorieten" : "Verwijderd uit favorieten");
 }
 
+function detailHtml(d) {
+  const meta = [d.year, d.rating ? `★ ${d.rating}` : "", d.duration, d.genre].filter(Boolean).map(esc).join(" · ");
+  return `<div class="meta">${meta}</div>
+    <p>${d.plot ? esc(d.plot) : '<span class="muted">Geen omschrijving beschikbaar.</span>'}</p>
+    ${d.director ? `<div class="credit"><span>Regie</span>${esc(d.director)}</div>` : ""}
+    ${d.cast ? `<div class="credit"><span>Met</span>${esc(d.cast)}</div>` : ""}
+    ${d.country ? `<div class="credit"><span>Land</span>${esc(d.country)}</div>` : ""}`;
+}
+function backdrop(d) {
+  $("#mbox").style.backgroundImage = d && d.backdrop
+    ? `linear-gradient(90deg, rgba(23,26,33,.97) 40%, rgba(23,26,33,.82)), url("${encodeURI(d.backdrop)}")` : "";
+}
+
 async function openMovie(item) {
+  openModal(`<div><h2>${esc(item.name)}</h2><div class="muted">Gegevens laden…</div></div>`);
   const info = await api(`/api/item?id=${encodeURIComponent(item.id)}`).catch(() => item);
-  const ex = info.extra || {};
-  const meta = [ex.year, ex.rating ? "★ " + ex.rating : "", ex.duration].filter(Boolean).join(" · ");
-  openModal(`${info.logo ? `<img class="big" src="${esc(info.logo)}" alt="" referrerpolicy="no-referrer">` : ""}
-    <div><h2>${esc(info.name)}</h2><div class="muted">${esc(meta)}</div>
-    <p>${esc(ex.plot || "")}</p>
+  const d = info.details || info.extra || {};
+  const poster = d.poster || info.logo;
+  openModal(`${poster ? `<img class="big" src="${esc(poster)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+    <div><h2>${esc(info.name)}</h2>${detailHtml(d)}
     <div class="acts">
       ${info.resume > 60 ? `<button class="play" id="m-resume">▶ Verder kijken (${mmss(info.resume)})</button><button id="m-start">⟲ Vanaf het begin</button>`
                          : `<button class="play" id="m-start">▶ Afspelen op tv</button>`}
       <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button>
     </div></div>`);
+  backdrop(d);
   $("#m-resume")?.addEventListener("click", () => play(item, null, true));
   $("#m-start").addEventListener("click", () => play(item, null, false));
   $("#m-fav").addEventListener("click", () => toggleFav(item).then(closeModal));
@@ -117,16 +131,23 @@ async function openMovie(item) {
 async function openSeries(item) {
   openModal(`<div><h2>${esc(item.name)}</h2><div class="muted">Afleveringen laden…</div></div>`);
   let info;
-  try { info = await api(`/api/series?id=${encodeURIComponent(item.id)}`); }
+  let det = {};
+  try {
+    [info, det] = await Promise.all([api(`/api/series?id=${encodeURIComponent(item.id)}`),
+      api(`/api/item?id=${encodeURIComponent(item.id)}`).catch(() => ({}))]);
+  }
   catch (e) { openModal(`<div><h2>${esc(item.name)}</h2><div class="err">${esc(e.message)}</div></div>`); return; }
   if (!info.seasons?.length) { openModal(`<div><h2>${esc(item.name)}</h2><div class="muted">Geen afleveringen gevonden.</div></div>`); return; }
+  const d = Object.assign({}, det.details || {}, Object.fromEntries(
+    ["plot", "rating", "year", "genre", "duration", "director", "cast", "backdrop"].filter((k) => info[k]).map((k) => [k, info[k]])));
   const show = (si) => {
     const season = info.seasons[si];
     openModal(`${info.logo ? `<img class="big" src="${esc(info.logo)}" alt="" referrerpolicy="no-referrer">` : ""}
-      <div style="flex:1;min-width:0"><h2>${esc(info.name)}</h2><p class="muted">${esc(info.plot || "")}</p>
+      <div style="flex:1;min-width:0"><h2>${esc(info.name)}</h2>${detailHtml(d)}
       <div class="seasons">${info.seasons.map((s, i) => `<button data-s="${i}" class="${i === si ? "on" : ""}">${esc(s.name)}</button>`).join("")}
         <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button></div>
       <div>${season.episodes.map((e, i) => `<div class="ep" data-e="${i}"><span class="n">${esc(e.num ?? "")}</span><span>${esc(e.name)}</span><span class="d">${esc(e.duration || "")}</span><span>▶</span></div>`).join("")}</div></div>`);
+    backdrop(d);
     $("#mbox").querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => show(+b.dataset.s)));
     $("#mbox").querySelectorAll("[data-e]").forEach((r) => r.addEventListener("click", () => play(item, season.episodes[+r.dataset.e])));
     $("#m-fav").addEventListener("click", () => toggleFav(item).then(closeModal));

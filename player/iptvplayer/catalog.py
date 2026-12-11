@@ -211,6 +211,33 @@ def get_item(item_id: str):
     return _decode(db.one("SELECT * FROM items WHERE id=?", (item_id,)))
 
 
+_details_cache: dict = {}
+
+
+def item_details(item_id: str):
+    """Item met omschrijving, score, genre enz. (1 dag in het geheugen bewaard)."""
+    it = get_item(item_id)
+    if not it:
+        return None
+    it["resume"] = get_progress(it["id"])
+    ex = it.get("extra") or {}
+    det = {k: ex[k] for k in ("plot", "year", "rating", "genre", "director", "cast", "country", "duration")
+           if ex.get(k) not in (None, "", "0")}
+    if it["kind"] in ("movie", "series"):
+        hit = _details_cache.get(it["id"])
+        if hit and time.time() - hit[0] < 86400:
+            det.update(hit[1])
+        else:
+            try:
+                more = get_source(it["source_id"]).details(it) or {}
+                _details_cache[it["id"]] = (time.time(), more)
+                det.update(more)
+            except Exception as e:  # noqa: BLE001  (gegevens zijn een extraatje)
+                log.info("Geen details voor %s: %s", it["name"], e)
+    it["details"] = det
+    return it
+
+
 def neighbour(item_id: str, step: int):
     """Volgende/vorige zender in dezelfde categorie (voor zappen)."""
     it = db.one("SELECT category_id FROM items WHERE id=?", (item_id,))
