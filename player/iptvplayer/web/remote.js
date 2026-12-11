@@ -46,53 +46,74 @@ async function loadCats() {
 /* Land en genre komen uit de categorienamen ("NL | Actie", "|EN| Comedy") */
 function buildFilters() {
   const withCountry = S.cats.filter((c) => c.country);
-  const show = withCountry.length >= 2 && new Set(withCountry.map((c) => c.country)).size >= 1;
-  $("#filters").classList.toggle("hidden", !show);
-  if (!show) { S.country = ""; S.genre = ""; return; }
-  const counts = {};
-  for (const c of S.cats) {
-    const k = c.country || "_";
-    counts[k] = counts[k] || { name: c.country_name || "Overig / onbekend", n: 0 };
-    counts[k].n += c.count || 0;
+  const showCountry = withCountry.length >= 2;
+  const showGenre = S.kind === "movie" || S.kind === "series";
+  $("#filters").classList.toggle("hidden", !showCountry && !showGenre);
+  $("#fcountry").classList.toggle("hidden", !showCountry);
+  $("#fcountry").previousElementSibling.classList.toggle("hidden", !showCountry);
+  $("#fgenre").classList.toggle("hidden", !showGenre);
+  $("#fgenre").previousElementSibling.classList.toggle("hidden", !showGenre);
+  $("#gprog").classList.toggle("hidden", !showGenre);
+  if (!showCountry) S.country = "";
+  if (!showGenre) S.genre = "";
+  if (showCountry) {
+    const counts = {};
+    for (const c of S.cats) {
+      const k = c.country || "_";
+      counts[k] = counts[k] || { name: c.country_name || "Overig / onbekend" };
+    }
+    const rank = (k) => (k === "NL" ? -2 : k === "BE" ? -1 : k === "_" ? 99 : 0);
+    const order = Object.entries(counts).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].name.localeCompare(b[1].name, "nl"));
+    if (S.country && !counts[S.country]) S.country = "";
+    $("#fcountry").innerHTML = `<option value="">Alle landen</option>` +
+      order.map(([k, v]) => `<option value="${esc(k)}" ${S.country === k ? "selected" : ""}>${esc(v.name)}</option>`).join("");
   }
-  const order = Object.entries(counts).sort((a, b) =>
-    (a[0] === "NL" ? -2 : a[0] === "BE" ? -1 : a[0] === "_" ? 99 : 0) - (b[0] === "NL" ? -2 : b[0] === "BE" ? -1 : b[0] === "_" ? 99 : 0)
-    || a[1].name.localeCompare(b[1].name, "nl"));
-  if (S.country && !counts[S.country]) S.country = "";
-  $("#fcountry").innerHTML = `<option value="">Alle landen</option>` +
-    order.map(([k, v]) => `<option value="${esc(k)}" ${S.country === k ? "selected" : ""}>${esc(v.name)}</option>`).join("");
-  buildGenres();
+  if (showGenre) buildGenres();
 }
 
-function buildGenres() {
-  const genres = [...new Set(S.cats.filter(inCountry).map((c) => c.genre))].sort((a, b) => a.localeCompare(b, "nl"));
-  if (S.genre && !genres.includes(S.genre)) S.genre = "";
+/* Echte genres (Thriller, Drama, ...) uit de gegevens van elke film; de Pi vult die lijst op de achtergrond aan */
+let genreTimer;
+async function buildGenres() {
+  clearTimeout(genreTimer);
+  const kind = S.kind;
+  const cats = S.cats.filter(inCountry).map((c) => c.id);
+  const p = new URLSearchParams({ kind });
+  if (S.country) p.set("categories", cats.join(","));
+  const r = await api(`/api/genres?${p}`).catch(() => null);
+  if (!r || kind !== S.kind) return;
+  if (S.genre && !r.genres.some((g) => g.genre === S.genre)) S.genre = "";
   $("#fgenre").innerHTML = `<option value="">Alle genres</option>` +
-    genres.map((g) => `<option ${S.genre === g ? "selected" : ""}>${esc(g)}</option>`).join("");
+    r.genres.map((g) => `<option value="${esc(g.genre)}" ${S.genre === g.genre ? "selected" : ""}>${esc(g.genre)} (${g.count})</option>`).join("");
+  const pct = r.total ? Math.floor((r.done / r.total) * 100) : 100;
+  $("#gprog").textContent = r.total && r.done < r.total
+    ? `Genres worden nog opgehaald: ${r.done} van ${r.total} ${kind === "series" ? "series" : "films"} (${pct}%)`
+    : "";
+  if (r.total && r.done < r.total) genreTimer = setTimeout(() => { if (document.activeElement !== $("#fgenre")) buildGenres(); }, 20000);
 }
 
 const inCountry = (c) => !S.country || (S.country === "_" ? !c.country : c.country === S.country);
-const inFilter = (c) => inCountry(c) && (!S.genre || c.genre === S.genre);
+const inFilter = inCountry;
 
 function renderCats() {
   const list = S.cats.filter(inFilter);
   if (S.cat && !list.some((c) => c.id === S.cat)) S.cat = null;
-  const all = `<div class="cat ${S.cat ? "" : "on"}" data-id=""><span>Alles${S.country || S.genre ? " (filter)" : ""}</span><span></span></div>`;
+  const all = `<div class="cat ${S.cat ? "" : "on"}" data-id=""><span>Alles${S.country ? " (filter)" : ""}</span><span></span></div>`;
   const multi = new Set(S.cats.map((c) => c.source_id)).size > 1;
   $("#cats").innerHTML = all + list.map((c) =>
     `<div class="cat ${S.cat === c.id ? "on" : ""}" data-id="${esc(c.id)}"><span>${esc(c.name)}${multi ? ` <small class="muted">· ${esc(c.source_name || c.source_id)}</small>` : ""}</span><span>${c.loaded ? c.count : ""}</span></div>`).join("");
 }
 
-$("#fcountry").addEventListener("change", (e) => { S.country = e.target.value; S.genre = ""; S.cat = null; buildGenres(); renderCats(); loadItems(true); });
-$("#fgenre").addEventListener("change", (e) => { S.genre = e.target.value; S.cat = null; renderCats(); loadItems(true); });
+$("#fcountry").addEventListener("change", (e) => { S.country = e.target.value; S.cat = null; buildGenres(); renderCats(); loadItems(true); });
+$("#fgenre").addEventListener("change", (e) => { S.genre = e.target.value; loadItems(true); });
 
 async function loadItems(reset) {
   if (S.loading || (!reset && S.done)) return;
   if (reset) { S.items = []; S.offset = 0; S.done = false; $("#grid").innerHTML = ""; }
   S.loading = true; $("#more").textContent = "Laden…";
   const p = new URLSearchParams({ kind: S.kind, offset: S.offset, limit: PAGE });
+  if (S.genre && S.kind !== "favorites" && S.kind !== "live") p.set("genre", S.genre);
   if (S.cat) p.set("category", S.cat);
-  else if ((S.country || S.genre) && S.kind !== "favorites") {
+  else if (S.country && S.kind !== "favorites") {
     const ids = S.cats.filter(inFilter).map((c) => c.id);
     if (!ids.length) { S.loading = false; $("#more").textContent = "Niets gevonden."; return; }
     p.set("categories", ids.join(","));
