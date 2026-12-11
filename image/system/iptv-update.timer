@@ -1,10 +1,10 @@
 [Unit]
-Description=IPTVPi dagelijks op updates controleren
+Description=IPTVPi elk half uur op updates controleren
 
 [Timer]
-OnBootSec=10min
-OnCalendar=*-*-* 04:00
-RandomizedDelaySec=45min
+OnBootSec=3min
+OnUnitActiveSec=30min
+RandomizedDelaySec=2min
 Persistent=true
 
 [Install]

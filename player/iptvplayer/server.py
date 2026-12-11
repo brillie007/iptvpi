@@ -51,6 +51,23 @@ def remote_info():
             "host_url": f"http://{socket.gethostname()}.local:{config.REMOTE_PORT}"}
 
 
+def update_status():
+    """Wat het update-script (draait als root) het laatst heeft gedaan."""
+    p = config.DATA_DIR / "update-status.json"
+    try:
+        st = json.loads(p.read_text())
+    except (OSError, ValueError):
+        st = {"state": "unknown", "message": "Nog niet gecontroleerd"}
+    st["requested"] = (config.DATA_DIR / "update-now").exists()
+    return st
+
+
+def request_update():
+    """Knop "Nu bijwerken": iptv-update.path ziet dit bestand en start de update (ook als er iets speelt)."""
+    (config.DATA_DIR / "update-now").write_text(str(int(time.time())))
+    return update_status()
+
+
 def api_status():
     state = config.load_state()
     return {
@@ -60,7 +77,7 @@ def api_status():
                     for s in catalog.current_source_cfgs()],
         "sync": catalog.status, "settings": state["settings"], "player": player.status(),
         "time": int(time.time()), "version": portal.VERSION, "connect": connect_status(),
-        "remote": remote_info(),
+        "remote": remote_info(), "update": update_status(),
     }
 
 
@@ -124,6 +141,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(catalog.items(
                         kind=q.get("kind"), category=q.get("category"), q=q.get("q"),
                         offset=int(q.get("offset", 0)), limit=min(int(q.get("limit", 200)), 1000)))
+                if path == "/api/update":
+                    return self._json(update_status())
                 if path == "/api/remote/settings":
                     st = config.load_state()["settings"]
                     keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "audio_languages")
@@ -150,6 +169,8 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/player/command":
                     player.command(b.get("command", ""))
                     return self._json(player.status())
+                if path == "/api/update":
+                    return self._json(request_update())
                 if path == "/api/player/set":
                     player.set_prop(str(b.get("prop", "")), b.get("value"))
                     return self._json({"ok": True})
@@ -196,8 +217,8 @@ class Handler(BaseHTTPRequestHandler):
 
 # ---------------- bediening vanaf pc/telefoon ----------------
 REMOTE_GET = {"/api/categories", "/api/items", "/api/series", "/api/item", "/api/player", "/api/epg",
-              "/api/remote/settings"}
-REMOTE_POST = {"/api/play", "/api/player/command", "/api/player/track", "/api/favorite", "/api/player/set",
+              "/api/remote/settings", "/api/update"}
+REMOTE_POST = {"/api/update", "/api/play", "/api/player/command", "/api/player/track", "/api/favorite", "/api/player/set",
                "/api/remote/settings"}
 _fails: dict[str, list[float]] = {}
 _fails_lock = threading.Lock()

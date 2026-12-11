@@ -220,12 +220,19 @@ function renderSettings() {
     { label: "Bediening via pc", value: st.remote ? `Open ${st.remote.url || st.remote.host_url} in Edge of Chrome — sleutel ${st.device_key}` : "Uit (zet PC_BEDIENING=aan in iptv-config.txt)" },
     { label: "Raspberry Pi Connect", value: connectText(st.connect) },
     { label: "Versie", value: st.version },
+    { label: "Updates", value: updateText(st.update), action: "update" },
   ];
   S.settingsRows = rows;
   if (S.itemIdx >= rows.length) S.itemIdx = 0;
   $("#items").innerHTML = rows.map((r, i) => `<div class="row set ${i === S.itemIdx ? "sel" : ""}"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join("");
   $("#detail").innerHTML = `<h2>Hoe koppelen?</h2><p class="muted">Ga naar het portaal, log in met Device ID en sleutel en voeg daar je playlists toe.
     Wijzigingen komen binnen een minuut op de tv. Ondertitel-instellingen uit het portaal gaan voor op wat je hier kiest.</p>`;
+}
+function updateText(u) {
+  if (!u) return "";
+  if (u.requested) return "Bijwerken aangevraagd…";
+  const t = u.time ? ` (${new Date(u.time * 1000).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" })})` : "";
+  return `${u.message || ""}${t} — druk op OK om nu bij te werken`;
 }
 function connectText(c) {
   const s = (c && c.state) || "off";
@@ -238,6 +245,7 @@ function connectText(c) {
 async function settingsAction(row) {
   const s = S.status.settings;
   if (row.action === "sync") { await api("/api/sync", { force: true }); toast("Verversen gestart"); }
+  if (row.action === "update") { await api("/api/update", {}); toast("Zoeken naar updates… Het beeld kan zo even herstarten."); }
   if (row.action === "subs") await api("/api/settings", { subtitles_enabled: !s.subtitles_enabled });
   if (row.action === "sublang") {
     const cur = JSON.stringify(s.subtitle_languages); const i = SUB_LANGS.findIndex((l) => JSON.stringify(l) === cur);

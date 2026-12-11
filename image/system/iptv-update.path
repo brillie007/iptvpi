@@ -1,0 +1,9 @@
+[Unit]
+Description=IPTVPi bijwerken als de knop "Nu bijwerken" is ingedrukt
+
+[Path]
+PathExists=/var/lib/iptv-player/update-now
+Unit=iptv-update.service
+
+[Install]
+WantedBy=multi-user.target

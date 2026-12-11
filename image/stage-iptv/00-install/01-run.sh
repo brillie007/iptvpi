@@ -70,7 +70,7 @@ sed -i "s/@BUID@/${BUID}/" /etc/systemd/system/iptv-connect.service
 touch /var/lib/systemd/linger/beheer
 systemctl --global enable rpi-connect.service 2>/dev/null || true
 systemctl enable iptv-firstboot.service iptv-player.service iptv-kiosk.service iptv-cec.service \
-	iptv-update.timer iptv-health.timer iptv-connect.service
+	iptv-update.timer iptv-update.path iptv-health.timer iptv-connect.service
 systemctl disable getty@tty1.service || true
 systemctl set-default graphical.target
 # SSH staat uit; aanzetten kan via iptv-config.txt
