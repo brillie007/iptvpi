@@ -151,6 +151,7 @@ class Player:
         running = self.dry_run and self.item is not None or (self.proc is not None and self.proc.poll() is None)
         return {"playing": bool(running), "item_id": self.item["id"] if self.item else None,
                 "kind": self.item["kind"] if self.item else None,
+                "episode": self.episode if self.item else None,
                 "title": self.title, "position": self.position, "duration": self.duration,
                 "error": self.error, "dry_run": self.dry_run}
 

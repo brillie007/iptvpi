@@ -255,22 +255,41 @@ async function play(item, episode, resume = true) {
 }
 
 /* ---------------- overlays: film, serie, zoeken ---------------- */
-function closeOverlay() { S.overlay = null; $("#overlay").classList.add("hidden"); $("#overlay").innerHTML = ""; }
+function closeOverlay() { S.overlay = null; $("#overlay").classList.add("hidden"); $("#overlay").innerHTML = ""; $("#overlay").style.backgroundImage = ""; }
+
+/* Omschrijving, score en andere gegevens van een film of serie */
+function metaLine(d) {
+  return [d.year, d.rating ? `★ ${d.rating}` : "", d.duration, d.genre].filter(Boolean).map(esc).join("  ·  ");
+}
+function shorten(t, n) { t = String(t || ""); return t.length > n ? t.slice(0, n - 1).replace(/[ ,]+[^ ,]*$/, "") + "…" : t; }
+function detailHtml(d, plotMax = 700) {
+  return `<div class="meta">${metaLine(d)}</div>
+    ${d.plot ? `<p class="plot">${esc(shorten(d.plot, plotMax))}</p>` : `<p class="plot muted">Geen omschrijving beschikbaar.</p>`}
+    ${d.director ? `<div class="credit"><span>Regie</span> ${esc(shorten(d.director, 80))}</div>` : ""}
+    ${d.cast ? `<div class="credit"><span>Met</span> ${esc(shorten(d.cast, 160))}</div>` : ""}`;
+}
+function setBackdrop(d) {
+  const o = $("#overlay");
+  o.style.backgroundImage = d && d.backdrop ? `linear-gradient(90deg, #05070cf5 35%, #05070cbb), url("${encodeURI(d.backdrop)}")` : "";
+}
 
 async function openMovie(item) {
+  $("#overlay").innerHTML = `<h1>${esc(item.name)}</h1><div class="muted">Gegevens laden…</div>`;
+  $("#overlay").classList.remove("hidden");
+  S.overlay = { type: "loading" };
   const info = await api(`/api/item?id=${encodeURIComponent(item.id)}`).catch(() => item);
-  const ex = info.extra || {};
+  if (S.overlay?.type !== "loading") return;  // al weggedrukt
+  const d = info.details || info.extra || {};
   const btns = [];
   if (info.resume > 60) btns.push({ label: `▶ Verder kijken (${mmss(info.resume)})`, run: () => play(item, null, true) });
   btns.push({ label: info.resume > 60 ? "⟲ Vanaf het begin" : "▶ Afspelen", run: () => play(item, null, false) });
   btns.push({ label: item.fav ? "★ Uit favorieten" : "☆ Favoriet", run: () => toggleFav(item) });
   S.overlay = { type: "movie", btns, idx: 0 };
-  const img = info.logo ? `<img class="big" style="float:left;margin-right:40px;max-height:600px" src="${esc(info.logo)}">` : "";
-  $("#overlay").innerHTML = `${img}<h1>${esc(info.name)}</h1>
-    <div class="muted">${[ex.year, ex.rating ? "★ " + ex.rating : ""].filter(Boolean).join(" · ")}</div>
-    <p style="max-width:1000px;line-height:1.5">${esc(ex.plot || "")}</p>
-    <div id="ovbtns" class="zone focus" style="width:600px;margin-top:30px">${btns.map((b, i) => `<div class="row ${i === 0 ? "sel" : ""}">${esc(b.label)}</div>`).join("")}</div>`;
-  $("#overlay").classList.remove("hidden");
+  const poster = d.poster || info.logo;
+  const img = poster ? `<img class="poster" src="${esc(poster)}" onerror="this.remove()">` : "";
+  setBackdrop(d);
+  $("#overlay").innerHTML = `<div class="moviebox">${img}<div class="mtext"><h1>${esc(info.name)}</h1>${detailHtml(d)}
+    <div id="ovbtns" class="zone focus" style="width:600px;margin-top:30px">${btns.map((b, i) => `<div class="row ${i === 0 ? "sel" : ""}">${esc(b.label)}</div>`).join("")}</div></div></div>`;
 }
 
 async function openSeries(item) {
@@ -278,15 +297,22 @@ async function openSeries(item) {
   $("#overlay").classList.remove("hidden");
   S.overlay = { type: "loading" };
   try {
-    const info = await api(`/api/series?id=${encodeURIComponent(item.id)}`);
+    const [info, det] = await Promise.all([
+      api(`/api/series?id=${encodeURIComponent(item.id)}`),
+      api(`/api/item?id=${encodeURIComponent(item.id)}`).catch(() => ({})),
+    ]);
+    if (S.overlay?.type !== "loading") return;
     if (!info.seasons.length) throw new Error("Geen afleveringen gevonden");
+    info.details = Object.assign({}, det.details || {}, Object.fromEntries(
+      ["plot", "rating", "year", "genre", "duration", "director", "cast", "backdrop"].filter((k) => info[k]).map((k) => [k, info[k]])));
     S.overlay = { type: "series", item, info, zone: "seasons", s: 0, e: 0 };
     renderSeries();
   } catch (e) { closeOverlay(); toast(e.message, 4000); }
 }
 function renderSeries() {
   const o = S.overlay, season = o.info.seasons[o.s];
-  $("#overlay").innerHTML = `<h1>${esc(o.info.name)}</h1><div class="muted" style="max-width:1400px;max-height:2.6em;overflow:hidden">${esc(o.info.plot || "")}</div>
+  setBackdrop(o.info.details);
+  $("#overlay").innerHTML = `<h1>${esc(o.info.name)}</h1><div class="seriesmeta">${detailHtml(o.info.details || { plot: o.info.plot }, 330)}</div>
     <div class="cols"><div class="seasons zone ${o.zone === "seasons" ? "focus" : ""}">${o.info.seasons.map((s, i) => `<div class="row ${i === o.s ? "sel" : ""}">${esc(s.name)}<span class="count">${s.episodes.length}</span></div>`).join("")}</div>
     <div class="eps zone ${o.zone === "eps" ? "focus" : ""}">${season.episodes.map((e, i) => `<div class="row ${i === o.e ? "sel" : ""}">${e.num ? `<span class="num">${e.num}</span>` : ""}${esc(e.name)}${e.duration ? `<span class="count">${esc(e.duration)}</span>` : ""}</div>`).join("")}</div></div>`;
   document.querySelectorAll("#overlay .zone").forEach(scrollSel);
@@ -336,6 +362,9 @@ function onKey(e) {
   if (k === "Select" || k === "Accept" || k === "Execute" || e.keyCode === 13) k = "Enter";
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Escape", "PageUp", "PageDown", " "].includes(k)) e.preventDefault();
 
+  // Speelt er nog iets terwijl de interface de toetsen krijgt? Dan staat het afspeelvenster
+  // achter het menu (geluid loopt door). Eerst vragen: stoppen of terug naar het beeld.
+  if (S.player?.playing && !S.overlay) { openNowPlaying(S.player); return; }
   if (S.overlay) return overlayKey(k, e);
 
   if (k === "f" || k === "F" || k === "ColorF2Yellow") {
@@ -399,8 +428,38 @@ function onKey(e) {
   }
 }
 
+/* ---------------- er speelt nog iets ---------------- */
+async function pollPlayer() {
+  try { S.player = await api("/api/player"); } catch { /* stil */ }
+  if (S.overlay?.type === "nowplaying" && !S.player?.playing) closeOverlay();
+}
+setInterval(pollPlayer, 1500); pollPlayer();
+
+function openNowPlaying(pl) {
+  const btns = [
+    { label: "■ Stoppen", run: async () => { await api("/api/player/command", { command: "stop" }); S.player = { playing: false }; toast("Gestopt"); } },
+    { label: `▶ Terug naar beeld`, run: async () => {
+        // Opnieuw starten (op dezelfde plek) geeft een nieuw venster dat weer bovenop staat
+        await api("/api/player/command", { command: "stop" });
+        await api("/api/play", { item_id: pl.item_id, episode: pl.episode || null, resume: true }).catch((e) => toast(e.message, 4000));
+      } },
+  ];
+  S.overlay = { type: "nowplaying", btns, idx: 0 };
+  $("#overlay").innerHTML = `<h1>Er speelt nog iets</h1>
+    <div class="muted">${esc(pl.title || "")}</div>
+    <div id="ovbtns" class="zone focus" style="width:600px;margin-top:30px">${btns.map((b, i) => `<div class="row ${i === 0 ? "sel" : ""}">${esc(b.label)}</div>`).join("")}</div>
+    <p class="muted">Terug = stoppen</p>`;
+  $("#overlay").classList.remove("hidden");
+}
+
 function overlayKey(k, e) {
   const o = S.overlay;
+  if (o.type === "nowplaying") {
+    if (k === "ArrowUp" || k === "ArrowDown") { o.idx = moveIn(o.btns.length, o.idx, k === "ArrowUp" ? -1 : 1); updateSel($("#ovbtns"), ".row", o.idx); }
+    else if (k === "Enter") { const b = o.btns[o.idx]; closeOverlay(); b.run(); }
+    else if (k === "Escape") { closeOverlay(); o.btns[0].run(); }
+    return;
+  }
   if (o.type === "search" && e.key === "Backspace") { o.text = o.text.slice(0, -1); renderSearch(); return; }
   if (k === "Escape") {
     if (o.type === "series" && o.zone === "eps") { o.zone = "seasons"; renderSeries(); return; }

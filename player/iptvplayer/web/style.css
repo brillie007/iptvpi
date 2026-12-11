@@ -79,7 +79,18 @@ footer { position: absolute; bottom: 0; left: 0; right: 0; height: 70px; display
 
 #overlay { position: absolute; inset: 0; background: #05070cee; z-index: 10; padding: 70px 120px; }
 #overlay h1 { margin: 0 0 8px; font-size: 48px; }
-#overlay .cols { display: flex; gap: 30px; margin-top: 30px; height: 760px; }
+#overlay { background-size: cover; background-position: center; }
+#overlay .moviebox { display: flex; gap: 50px; align-items: flex-start; }
+#overlay .poster { width: 420px; max-height: 630px; object-fit: cover; border-radius: 14px; flex: none; box-shadow: 0 10px 40px #000a; }
+#overlay .mtext { max-width: 1100px; }
+#overlay .meta { color: var(--accent); font-size: 26px; margin: 6px 0 18px; }
+#overlay .plot { font-size: 26px; line-height: 1.5; margin: 0 0 18px; }
+#overlay .credit { font-size: 22px; color: #c9cfdb; margin: 6px 0; }
+#overlay .credit span { color: var(--muted); display: inline-block; min-width: 90px; }
+#overlay .seriesmeta .plot { font-size: 22px; max-width: 1500px; margin-bottom: 6px; }
+#overlay .seriesmeta .credit { font-size: 20px; }
+#overlay .seriesmeta { margin-bottom: 4px; }
+#overlay .cols { display: flex; gap: 30px; margin-top: 24px; height: 600px; }
 #overlay .cols > div { background: var(--panel); border-radius: 18px; padding: 12px; overflow: hidden; }
 #overlay .cols .seasons { width: 380px; }
 #overlay .cols .eps { flex: 1; }
