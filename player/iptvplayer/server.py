@@ -136,10 +136,12 @@ class Handler(BaseHTTPRequestHandler):
                     cats = catalog.categories(q.get("kind", "live"))
                     for c in cats:
                         c["source_name"] = names.get(c["source_id"], c["source_id"])
+                        c["country"], c["country_name"], c["genre"] = catalog.parse_category(c["name"])
                     return self._json(cats)
                 if path == "/api/items":
                     return self._json(catalog.items(
                         kind=q.get("kind"), category=q.get("category"), q=q.get("q"),
+                        categories=[c for c in (q.get("categories") or "").split(",") if c] or None,
                         offset=int(q.get("offset", 0)), limit=min(int(q.get("limit", 200)), 1000)))
                 if path == "/api/update":
                     return self._json(update_status())

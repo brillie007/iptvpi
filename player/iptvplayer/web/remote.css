@@ -109,3 +109,8 @@ footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; fle
 input[type=range] { width: 220px; accent-color: var(--accent); }
 .epgnow { margin-top: 6px; color: #c9cfdb; }
 .epgnow span { color: var(--muted); margin-right: 8px; }
+
+/* filter land / genre */
+#filters { display: flex; flex-direction: column; gap: 2px; padding: 0 12px 10px; }
+#filters .catlabel { border-top: 0; padding: 8px 6px 4px; }
+#filters select { max-width: none; width: 100%; padding: 8px; }

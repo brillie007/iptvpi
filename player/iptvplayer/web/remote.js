@@ -3,7 +3,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const PAGE = 120;
-const S = { kind: "movie", cat: null, q: "", items: [], offset: 0, done: false, loading: false, cats: [], playing: null };
+const S = { country: "", genre: "", kind: "movie", cat: null, q: "", items: [], offset: 0, done: false, loading: false, cats: [], playing: null };
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {
@@ -39,11 +39,52 @@ $("#pairform").addEventListener("submit", async (ev) => {
 async function loadCats() {
   $("#cats").innerHTML = "";
   S.cats = S.kind === "favorites" ? [] : await api(`/api/categories?kind=${S.kind}`).catch(() => []);
-  const all = `<div class="cat ${S.cat ? "" : "on"}" data-id=""><span>Alles</span><span></span></div>`;
+  buildFilters();
+  renderCats();
+}
+
+/* Land en genre komen uit de categorienamen ("NL | Actie", "|EN| Comedy") */
+function buildFilters() {
+  const withCountry = S.cats.filter((c) => c.country);
+  const show = withCountry.length >= 2 && new Set(withCountry.map((c) => c.country)).size >= 1;
+  $("#filters").classList.toggle("hidden", !show);
+  if (!show) { S.country = ""; S.genre = ""; return; }
+  const counts = {};
+  for (const c of S.cats) {
+    const k = c.country || "_";
+    counts[k] = counts[k] || { name: c.country_name || "Overig / onbekend", n: 0 };
+    counts[k].n += c.count || 0;
+  }
+  const order = Object.entries(counts).sort((a, b) =>
+    (a[0] === "NL" ? -2 : a[0] === "BE" ? -1 : a[0] === "_" ? 99 : 0) - (b[0] === "NL" ? -2 : b[0] === "BE" ? -1 : b[0] === "_" ? 99 : 0)
+    || a[1].name.localeCompare(b[1].name, "nl"));
+  if (S.country && !counts[S.country]) S.country = "";
+  $("#fcountry").innerHTML = `<option value="">Alle landen</option>` +
+    order.map(([k, v]) => `<option value="${esc(k)}" ${S.country === k ? "selected" : ""}>${esc(v.name)}</option>`).join("");
+  buildGenres();
+}
+
+function buildGenres() {
+  const genres = [...new Set(S.cats.filter(inCountry).map((c) => c.genre))].sort((a, b) => a.localeCompare(b, "nl"));
+  if (S.genre && !genres.includes(S.genre)) S.genre = "";
+  $("#fgenre").innerHTML = `<option value="">Alle genres</option>` +
+    genres.map((g) => `<option ${S.genre === g ? "selected" : ""}>${esc(g)}</option>`).join("");
+}
+
+const inCountry = (c) => !S.country || (S.country === "_" ? !c.country : c.country === S.country);
+const inFilter = (c) => inCountry(c) && (!S.genre || c.genre === S.genre);
+
+function renderCats() {
+  const list = S.cats.filter(inFilter);
+  if (S.cat && !list.some((c) => c.id === S.cat)) S.cat = null;
+  const all = `<div class="cat ${S.cat ? "" : "on"}" data-id=""><span>Alles${S.country || S.genre ? " (filter)" : ""}</span><span></span></div>`;
   const multi = new Set(S.cats.map((c) => c.source_id)).size > 1;
-  $("#cats").innerHTML = all + S.cats.map((c) =>
+  $("#cats").innerHTML = all + list.map((c) =>
     `<div class="cat ${S.cat === c.id ? "on" : ""}" data-id="${esc(c.id)}"><span>${esc(c.name)}${multi ? ` <small class="muted">· ${esc(c.source_name || c.source_id)}</small>` : ""}</span><span>${c.loaded ? c.count : ""}</span></div>`).join("");
 }
+
+$("#fcountry").addEventListener("change", (e) => { S.country = e.target.value; S.genre = ""; S.cat = null; buildGenres(); renderCats(); loadItems(true); });
+$("#fgenre").addEventListener("change", (e) => { S.genre = e.target.value; S.cat = null; renderCats(); loadItems(true); });
 
 async function loadItems(reset) {
   if (S.loading || (!reset && S.done)) return;
@@ -51,6 +92,11 @@ async function loadItems(reset) {
   S.loading = true; $("#more").textContent = "Laden…";
   const p = new URLSearchParams({ kind: S.kind, offset: S.offset, limit: PAGE });
   if (S.cat) p.set("category", S.cat);
+  else if ((S.country || S.genre) && S.kind !== "favorites") {
+    const ids = S.cats.filter(inFilter).map((c) => c.id);
+    if (!ids.length) { S.loading = false; $("#more").textContent = "Niets gevonden."; return; }
+    p.set("categories", ids.join(","));
+  }
   if (S.q) p.set("q", S.q);
   try {
     const rows = await api(`/api/items?${p}`);

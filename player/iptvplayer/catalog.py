@@ -182,7 +182,58 @@ def ensure_loaded(category_id: str):
     db.conn().commit()
 
 
-def items(kind=None, category=None, q=None, offset=0, limit=200):
+COUNTRIES = {
+    "NL": "Nederland", "BE": "België", "EN": "Engelstalig", "UK": "Verenigd Koninkrijk", "GB": "Verenigd Koninkrijk",
+    "US": "Verenigde Staten", "USA": "Verenigde Staten", "DE": "Duitsland", "FR": "Frankrijk", "ES": "Spanje",
+    "IT": "Italië", "PT": "Portugal", "TR": "Turkije", "PL": "Polen", "AR": "Arabisch", "MA": "Marokko",
+    "IN": "India", "PK": "Pakistan", "NO": "Noorwegen", "SE": "Zweden", "DK": "Denemarken", "FI": "Finland",
+    "GR": "Griekenland", "RO": "Roemenië", "BG": "Bulgarije", "RU": "Rusland", "UA": "Oekraïne", "AL": "Albanië",
+    "HR": "Kroatië", "RS": "Servië", "BA": "Bosnië", "CZ": "Tsjechië", "HU": "Hongarije", "CA": "Canada",
+    "AU": "Australië", "BR": "Brazilië", "MX": "Mexico", "LAT": "Latijns-Amerika", "EXYU": "Ex-Joegoslavië",
+    "KU": "Koerdisch", "SO": "Somalië", "SU": "Suriname", "AF": "Afrika", "IR": "Iran", "CN": "China",
+    "JP": "Japan", "KR": "Korea", "PH": "Filipijnen", "TH": "Thailand", "VN": "Vietnam", "IL": "Israël",
+    "CH": "Zwitserland", "AT": "Oostenrijk", "IE": "Ierland", "SI": "Slovenië", "SK": "Slowakije", "MK": "Macedonië",
+}
+COUNTRY_WORDS = {
+    "NEDERLAND": "NL", "NEDERLANDS": "NL", "DUTCH": "NL", "HOLLAND": "NL", "BELGIE": "BE", "BELGIË": "BE",
+    "BELGIUM": "BE", "VLAAMS": "BE", "ENGLISH": "EN", "ENGELS": "EN", "GERMAN": "DE", "DEUTSCH": "DE",
+    "DUITS": "DE", "FRENCH": "FR", "FRANCE": "FR", "FRANS": "FR", "SPANISH": "ES", "ESPANA": "ES",
+    "ITALIAN": "IT", "ITALIA": "IT", "TURKISH": "TR", "TURK": "TR", "TURKIYE": "TR", "ARABIC": "AR",
+    "ARAB": "AR", "POLSKA": "PL", "POLISH": "PL", "PORTUGAL": "PT", "INDIAN": "IN", "HINDI": "IN",
+    "EX-YU": "EXYU", "BALKAN": "EXYU", "KURDISH": "KU", "SURINAME": "SU", "AFRICA": "AF", "AFRIKA": "AF",
+}
+NOISE = {"VOD", "FILMS", "FILM", "MOVIES", "MOVIE", "SERIES", "SERIE", "TV", "HD", "FHD", "SD", "4K", "UHD",
+         "HEVC", "H265", "VIP", "NEW", "NIEUW", "ALL", "ALLE"}
+_SEP = __import__("re").compile(r"[|:\-\[\]()•»#★*_/]+")
+
+
+def parse_category(name: str):
+    """'NL | Actie', '|EN| Comedy 4K', 'Nederland - Kids', 'Kids NL' -> (land-code, landnaam, genre).
+    Geen herkenbaar land: (None, None, genre)."""
+    raw = (name or "").strip().replace("EX-YU", "EXYU").replace("Ex-Yu", "EXYU")
+    tokens = [t for t in _SEP.sub(" ", raw).split() if t]
+    code = None
+    keep = []
+    for i, t in enumerate(tokens):
+        up = t.upper().strip(".,")
+        word = COUNTRY_WORDS.get(up)
+        found = word or (up if up in COUNTRIES and t == t.upper() else None)
+        # alleen aan het begin of eind van de naam (niet 'IN the news' midden in een titel)
+        if found and not code and (i <= 1 or i == len(tokens) - 1):
+            code = found
+            continue
+        if found and code == found:
+            continue
+        keep.append(t)
+    words = [w for w in keep if w.upper().strip(".,") not in NOISE]
+    genre = " ".join(words).strip(" .,-")
+    if genre.isupper():
+        genre = genre.capitalize()
+    genre = genre[:1].upper() + genre[1:]
+    return code, COUNTRIES.get(code) if code else None, genre or "Algemeen"
+
+
+def items(kind=None, category=None, q=None, offset=0, limit=200, categories=None):
     sql = ("SELECT i.id,i.kind,i.name,i.logo,i.number,i.epg_id,i.category_id,i.extra,"
            "(f.item_id IS NOT NULL) AS fav FROM items i LEFT JOIN favorites f ON f.item_id=i.id")
     where, params = [], []
@@ -195,6 +246,12 @@ def items(kind=None, category=None, q=None, offset=0, limit=200):
         ensure_loaded(category)
         where.append("i.category_id=?")
         params.append(category)
+    elif categories:
+        cats = [c for c in categories if c][:300]
+        for c in cats:
+            ensure_loaded(c)
+        where.append(f"i.category_id IN ({','.join('?' * len(cats))})")
+        params += cats
     if q:
         where.append("i.name LIKE ?")
         params.append(f"%{q}%")
