@@ -16,8 +16,11 @@ _sync_lock = threading.Lock()
 status = {"running": False, "message": "", "last": 0, "errors": {}}
 
 
+SOURCE_SCHEMA = 2  # ophogen als bronnen anders gaan laden: dan wordt alles één keer opnieuw opgehaald
+
+
 def _signature(cfg: dict) -> str:
-    return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:16]
+    return hashlib.sha256((json.dumps(cfg, sort_keys=True) + f"|{SOURCE_SCHEMA}").encode()).hexdigest()[:16]
 
 
 def current_source_cfgs() -> list:
