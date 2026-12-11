@@ -47,8 +47,8 @@ nav .mi { border: 3px solid transparent; }
 .bar { height: 5px; background: #ffffff22; border-radius: 3px; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 
-.grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; padding: 6px; }
-main.wide .grid { grid-template-columns: repeat(7, 1fr); }
+.grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 22px; padding: 6px; }
+main.wide .grid { grid-template-columns: repeat(5, 1fr); }
 .card { border-radius: 14px; overflow: hidden; background: var(--panel2); border: 4px solid transparent; }
 .card .poster { aspect-ratio: 2/3; background: #0004 center/cover no-repeat; display: flex; align-items: flex-end;
   justify-content: center; font-size: 60px; color: #ffffff22; }

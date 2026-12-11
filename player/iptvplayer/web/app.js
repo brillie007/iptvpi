@@ -132,7 +132,7 @@ async function loadItems(reset) {
 }
 
 function isGrid() { return S.view === "movie" || S.view === "series"; }
-function gridCols() { return 7; }
+function gridCols() { return 5; }  // 5 posters per regel (gelijk aan style.css)
 
 function renderItems(loading) {
   const el = $("#items");
