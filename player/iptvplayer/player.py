@@ -119,6 +119,19 @@ def match_refresh(fps):
             pass
 
 
+def _cache_args():
+    """Grote buffer in het werkgeheugen, zodat je live-tv kunt pauzeren en terugspoelen.
+    Ongeveer een derde van het geheugen (bij 4 GB: ~1,3 GB = zo'n 15-20 min HD)."""
+    try:
+        with open("/proc/meminfo") as f:
+            total_kb = int(next(l for l in f if l.startswith("MemTotal")).split()[1])
+    except (OSError, StopIteration, ValueError):
+        return []
+    mib = max(150, min(3000, total_kb // 1024 // 3))
+    return [f"--demuxer-max-bytes={mib}MiB", f"--demuxer-max-back-bytes={mib // 2}MiB",
+            "--cache-secs=3600"]
+
+
 def _langs(codes):
     out = []
     for c in codes or []:
@@ -153,7 +166,49 @@ class Player:
                 "kind": self.item["kind"] if self.item else None,
                 "episode": self.episode if self.item else None,
                 "title": self.title, "position": self.position, "duration": self.duration,
-                "error": self.error, "dry_run": self.dry_run}
+                "error": self.error, "dry_run": self.dry_run,
+                "logo": self.item.get("logo") if self.item else None,
+                "last": None if running else self.last_played()}
+
+    def live_props(self):
+        """Pauze, volume en ondertitel-instellingen van wat er nu speelt (voor 'Nu bezig')."""
+        if self.dry_run:
+            return {"paused": getattr(self, "_dry_pause", False), "volume": 100, "sub_delay": 0, "sub_scale": 1,
+                    "cache_seconds": 0}
+        props = {"paused": "pause", "volume": "volume", "sub_delay": "sub-delay", "sub_scale": "sub-scale",
+                 "cache_seconds": "demuxer-cache-duration"}
+        return {k: self._get(v) for k, v in props.items()}
+
+    SETTABLE = {"volume": (0, 150), "sub-delay": (-30, 30), "sub-scale": (0.3, 3.0), "time-pos": (0, 10**7)}
+
+    def set_prop(self, prop: str, value):
+        if prop == "pause":
+            if self.dry_run:
+                self._dry_pause = bool(value)
+            self._cmd(["set_property", "pause", bool(value)])
+            self._cmd(["show-text", "⏸ Gepauzeerd" if value else "▶ Verder", "1500"])
+            return
+        if prop not in self.SETTABLE:
+            raise ValueError("Onbekende instelling")
+        lo, hi = self.SETTABLE[prop]
+        v = max(lo, min(hi, float(value)))
+        self._cmd(["set_property", prop, v])
+        labels = {"volume": f"Volume {v:.0f}%", "sub-delay": f"Ondertitel-vertraging {v:+.1f} s",
+                  "sub-scale": f"Ondertitelgrootte {v:.1f}x"}
+        if prop in labels:
+            self._cmd(["show-text", labels[prop], "1500"])
+
+    def last_played(self):
+        return config.load_state().get("last_played")
+
+    def _remember(self, item, episode, title):
+        try:
+            st = config.load_state()
+            st["last_played"] = {"item_id": item["id"], "episode": episode, "title": title,
+                                 "kind": item["kind"], "logo": item.get("logo")}
+            config.save_state(st)
+        except Exception:  # noqa: BLE001
+            pass
 
     def play(self, item_id: str, episode: dict | None = None, resume=True):
         item = catalog.get_item(item_id)
@@ -232,6 +287,7 @@ class Player:
              f"--alang={_langs(s.get('audio_languages'))}",
              f"--sid={'auto' if s.get('subtitles_enabled', True) else 'no'}",
              f"--sub-font-size={int(s.get('subtitle_size', 46))}"]
+        a += _cache_args()
         dev = hdmi_audio_device()
         if dev:
             a.append(f"--audio-device={dev}")
@@ -267,6 +323,7 @@ class Player:
     def _spawn(self, item, episode, stream, title, start):
         self._kill_strays()
         self.item, self.episode, self.title = item, episode, title
+        self._remember(item, episode, title)
         self.position = self.duration = 0.0
         if self.dry_run:
             log.info("[testmodus] zou afspelen: %s", title)
@@ -286,6 +343,7 @@ class Player:
     def _load_in_running(self, item, episode, stream, title):
         """Snel zappen: nieuwe stream in hetzelfde mpv-venster laden."""
         self.item, self.episode, self.title = item, episode, title
+        self._remember(item, episode, title)
         if self.dry_run:
             self.last_args = self._args(stream, title, 0)
             return

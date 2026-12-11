@@ -74,6 +74,7 @@ def sync_once():
         state["sources"] = cfg.get("sources") or []
         merged = dict(config.DEFAULT_SETTINGS)
         merged.update(cfg.get("settings") or {})
+        merged.update(state.get("local_settings") or {})  # keuzes uit de pc-app gaan voor
         state["settings"] = merged
         state["config_version"] = cfg.get("version")
         config.save_state(state)

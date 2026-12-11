@@ -124,6 +124,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(catalog.items(
                         kind=q.get("kind"), category=q.get("category"), q=q.get("q"),
                         offset=int(q.get("offset", 0)), limit=min(int(q.get("limit", 200)), 1000)))
+                if path == "/api/remote/settings":
+                    st = config.load_state()["settings"]
+                    keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "audio_languages")
+                    return self._json({k: st.get(k) for k in keys})
                 if path == "/api/epg":
                     return self._json(catalog.item_epg(q["id"]))
                 if path == "/api/series":
@@ -134,6 +138,10 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/player":
                     st = player.status()
                     st["tracks"] = player.tracks() if st["playing"] else []
+                    if st["playing"]:
+                        st.update(player.live_props())
+                        if st.get("kind") == "live" and st.get("item_id"):
+                            st["epg"] = catalog.item_epg(st["item_id"])[:2]
                     return self._json(st)
             elif method == "POST":
                 b = self._body()
@@ -142,6 +150,19 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/player/command":
                     player.command(b.get("command", ""))
                     return self._json(player.status())
+                if path == "/api/player/set":
+                    player.set_prop(str(b.get("prop", "")), b.get("value"))
+                    return self._json({"ok": True})
+                if path == "/api/remote/settings":
+                    keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "audio_languages")
+                    state = config.load_state()
+                    local = state.setdefault("local_settings", {})
+                    for k in keys:
+                        if k in b:
+                            state["settings"][k] = b[k]
+                            local[k] = b[k]
+                    config.save_state(state)
+                    return self._json({k: state["settings"].get(k) for k in keys})
                 if path == "/api/player/track":
                     player.set_track(b.get("type", "sub"), b.get("id"))
                     return self._json({"ok": True})
@@ -174,8 +195,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # ---------------- bediening vanaf pc/telefoon ----------------
-REMOTE_GET = {"/api/categories", "/api/items", "/api/series", "/api/item", "/api/player", "/api/epg"}
-REMOTE_POST = {"/api/play", "/api/player/command", "/api/player/track", "/api/favorite"}
+REMOTE_GET = {"/api/categories", "/api/items", "/api/series", "/api/item", "/api/player", "/api/epg",
+              "/api/remote/settings"}
+REMOTE_POST = {"/api/play", "/api/player/command", "/api/player/track", "/api/favorite", "/api/player/set",
+               "/api/remote/settings"}
 _fails: dict[str, list[float]] = {}
 _fails_lock = threading.Lock()
 FAIL_MAX, FAIL_WINDOW = 10, 15 * 60
