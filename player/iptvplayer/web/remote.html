@@ -27,6 +27,7 @@
   <aside>
     <div class="brand"><img src="/static/icon.svg" alt="" width="28" height="28"> IPTVPi</div>
     <nav id="views">
+      <button data-kind="now" id="navnow">Nu bezig <span id="nowdot" class="dot hidden"></span></button>
       <button data-kind="movie" class="on">Films</button>
       <button data-kind="series">Series</button>
       <button data-kind="live">Live tv</button>
@@ -40,6 +41,7 @@
       <input id="search" type="search" placeholder="Zoeken in films, series en zenders…">
       <span id="count" class="muted"></span>
     </header>
+    <div id="nowview" class="hidden"></div>
     <div id="grid"></div>
     <div id="more" class="muted"></div>
   </main>

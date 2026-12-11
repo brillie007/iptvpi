@@ -168,6 +168,14 @@ $("#views").addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("#views button").forEach((x) => x.classList.toggle("on", x === b));
   S.kind = b.dataset.kind; S.cat = null;
+  const now = S.kind === "now";
+  $("#nowview").classList.toggle("hidden", !now);
+  $("#grid").classList.toggle("hidden", now);
+  $("#more").classList.toggle("hidden", now);
+  $("#cats").classList.toggle("hidden", now);
+  $(".catlabel").classList.toggle("hidden", now);
+  $("header").classList.toggle("hidden", now);
+  if (now) { renderNow(true); return; }
   await loadCats(); loadItems(true);
 });
 $("#cats").addEventListener("click", (e) => {
@@ -205,7 +213,7 @@ async function pollPlayer() {
     S.playing = st;
     $("#np").classList.toggle("hidden", !st.playing);
     if (st.playing) {
-      $("#nptext").textContent = st.title;
+      $("#nptext").textContent = (st.paused ? "⏸ " : "") + st.title;
       $("#nptime").textContent = st.duration ? `${mmss(st.position)} / ${mmss(st.duration)}` : "";
       const live = st.kind ? st.kind === "live" : !st.duration;
       document.querySelectorAll("#np .liveonly").forEach((b) => b.classList.toggle("hidden", !live));
@@ -213,6 +221,8 @@ async function pollPlayer() {
       fillTracks($("#subsel"), "sub", st.tracks || [], "Ondertitels uit");
       fillTracks($("#audsel"), "audio", st.tracks || [], "");
     }
+    $("#nowdot").classList.toggle("hidden", !st.playing);
+    if (S.kind === "now") renderNow();
     if (st.error) toast(st.error, 5000);
   } catch { /* stil */ }
   pollTimer = setTimeout(pollPlayer, document.hidden ? 10000 : 2000);
@@ -224,6 +234,131 @@ $("#np").addEventListener("click", async (e) => {
 });
 $("#subsel").addEventListener("change", (e) => api("/api/player/track", { type: "sub", id: e.target.value ? +e.target.value : null }));
 $("#audsel").addEventListener("change", (e) => api("/api/player/track", { type: "audio", id: +e.target.value }));
+
+/* ---------- nu bezig ---------- */
+const LANGS = [["nl", "Nederlands"], ["en", "Engels"], ["de", "Duits"], ["fr", "Frans"], ["es", "Spaans"], ["tr", "Turks"], ["ar", "Arabisch"], ["pl", "Pools"]];
+let nowKey = "";
+async function setProp(prop, value) { await api("/api/player/set", { prop, value }).catch((e) => toast(e.message)); pollPlayer(); }
+
+async function renderNow(force) {
+  const st = S.playing || {};
+  // Alleen opnieuw opbouwen als er iets anders speelt; anders alleen de bewegende delen bijwerken
+  const key = st.playing ? `${st.item_id}|${st.title}|${(st.tracks || []).map((t) => t.id + t.type).join()}` : `none|${st.last?.item_id}`;
+  if (force || key !== nowKey) {
+    nowKey = key;
+    $("#nowview").innerHTML = st.playing ? nowPlayingHtml(st) : nothingHtml(st);
+    if (!S.settings) S.settings = await api("/api/remote/settings").catch(() => ({}));
+    $("#nowview").insertAdjacentHTML("beforeend", settingsHtml(S.settings || {}));
+    bindNow(st);
+  }
+  if (st.playing) updateNow(st);
+}
+
+function nothingHtml(st) {
+  const l = st.last;
+  return `<div class="npcard"><div class="body"><h2>Er speelt nu niets</h2>
+    <p class="muted">Kies een film, serie of zender, of ga verder met wat je het laatst keek.</p>
+    ${l ? `<div class="ctrls"><button class="big" id="np-resume">▶ Verder met ${esc(l.title)}</button></div>` : ""}</div></div>`;
+}
+
+function nowPlayingHtml(st) {
+  const live = st.kind === "live";
+  const art = st.logo ? `style="background-image:url('${esc(st.logo).replace(/'/g, "%27")}')"` : "";
+  const subs = (st.tracks || []).filter((t) => t.type === "sub");
+  const auds = (st.tracks || []).filter((t) => t.type === "audio");
+  return `<div class="npcard"><div class="art ${live ? "live" : ""}" ${art}>${st.logo ? "" : live ? "📺" : "🎬"}</div>
+    <div class="body"><div class="muted">${live ? "Live tv" : st.kind === "series" ? "Serie" : "Film"}</div>
+      <h2>${esc(st.title)}</h2>
+      <div id="np-epg"></div>
+      ${live ? `<div class="muted" id="np-buf"></div>` : `<div class="prog" id="np-prog"><div></div></div><div class="times"><span id="np-pos"></span><span id="np-dur"></span></div>`}
+      <div class="ctrls">
+        ${live ? "" : `<button data-c="seek_back">⟲ 10 s</button>`}
+        <button class="big" id="np-pause">⏸ Pauze</button>
+        ${live ? "" : `<button data-c="seek_fwd">30 s ⟳</button>`}
+        ${live ? `<button data-c="zap_prev">▲ Vorige zender</button><button data-c="zap_next">▼ Volgende zender</button>` : ""}
+        <button data-c="stop" class="stop">■ Stoppen</button>
+      </div>
+    </div></div>
+    <div class="section"><h3>Geluid en ondertitels</h3><div class="grid2">
+      <label>Volume</label><div class="inline"><input type="range" id="np-vol" min="0" max="150" step="5"><span id="np-volv"></span><button data-c="mute">🔇 Dempen</button></div>
+      <label>Ondertitels</label><div class="inline"><select id="np-sub"><option value="">Uit</option>${subs.map((t) => `<option value="${t.id}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("")}</select>
+        ${subs.length ? "" : '<span class="muted">Deze uitzending heeft geen ondertitels</span>'}</div>
+      <label>Ondertitelgrootte</label><div class="inline"><button id="np-szmin">A−</button><span id="np-szv"></span><button id="np-szplus">A+</button></div>
+      <label>Ondertitels loopt voor/achter</label><div class="inline"><button id="np-dlmin">− 0,5 s</button><span id="np-dlv"></span><button id="np-dlplus">+ 0,5 s</button><button id="np-dl0">Reset</button></div>
+      <label>Audiospoor</label><div class="inline"><select id="np-aud">${auds.map((t) => `<option value="${t.id}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("") || "<option>Standaard</option>"}</select></div>
+    </div></div>`;
+}
+
+function settingsHtml(cfg) {
+  const opt = (sel) => LANGS.map(([c, n]) => `<option value="${c}" ${sel === c ? "selected" : ""}>${n}</option>`).join("");
+  const sl = cfg.subtitle_languages || ["nl", "en"], al = cfg.audio_languages || ["nl", "en"];
+  return `<div class="section"><h3>Standaardinstellingen voor alles wat je afspeelt</h3><div class="grid2">
+    <label>Ondertitels</label><div class="inline"><label class="inline" style="color:inherit"><input type="checkbox" id="set-subon" ${cfg.subtitles_enabled !== false ? "checked" : ""}> Automatisch aanzetten als ze er zijn</label></div>
+    <label>Voorkeurstaal ondertitels</label><div class="inline"><select id="set-sl1">${opt(sl[0])}</select> daarna <select id="set-sl2">${opt(sl[1])}</select></div>
+    <label>Voorkeurstaal geluid</label><div class="inline"><select id="set-al1">${opt(al[0])}</select> daarna <select id="set-al2">${opt(al[1])}</select></div>
+    <label>Ondertitelgrootte</label><div class="inline"><input type="range" id="set-size" min="30" max="80" step="2" value="${cfg.subtitle_size || 46}"><span id="set-sizev">${cfg.subtitle_size || 46}</span></div>
+    <label></label><div class="inline"><button class="play" id="set-save">Opslaan</button><span class="muted">Geldt vanaf de volgende film of zender.</span></div>
+  </div></div>`;
+}
+
+function bindNow(st) {
+  const v = $("#nowview");
+  v.querySelectorAll("[data-c]").forEach((b) => b.addEventListener("click", async () => {
+    await api("/api/player/command", { command: b.dataset.c }).catch((e) => toast(e.message)); pollPlayer();
+  }));
+  $("#np-resume")?.addEventListener("click", () => {
+    const l = st.last; toast(`Starten op de tv: ${l.title}`);
+    api("/api/play", { item_id: l.item_id, episode: l.episode || null, resume: true }).then(pollPlayer).catch((e) => toast(e.message, 5000));
+  });
+  $("#np-pause")?.addEventListener("click", () => setProp("pause", !S.playing?.paused));
+  $("#np-prog")?.addEventListener("click", (e) => {
+    const r = e.currentTarget.getBoundingClientRect(), d = S.playing?.duration;
+    if (d) setProp("time-pos", ((e.clientX - r.left) / r.width) * d);
+  });
+  const vol = $("#np-vol");
+  vol?.addEventListener("input", () => { $("#np-volv").textContent = vol.value + "%"; });
+  vol?.addEventListener("change", () => setProp("volume", +vol.value));
+  $("#np-sub")?.addEventListener("change", (e) => api("/api/player/track", { type: "sub", id: e.target.value ? +e.target.value : null }).then(pollPlayer));
+  $("#np-aud")?.addEventListener("change", (e) => api("/api/player/track", { type: "audio", id: +e.target.value }).then(pollPlayer));
+  const sc = () => +(S.playing?.sub_scale || 1), dl = () => +(S.playing?.sub_delay || 0);
+  $("#np-szmin")?.addEventListener("click", () => setProp("sub-scale", Math.round((sc() - 0.1) * 10) / 10));
+  $("#np-szplus")?.addEventListener("click", () => setProp("sub-scale", Math.round((sc() + 0.1) * 10) / 10));
+  $("#np-dlmin")?.addEventListener("click", () => setProp("sub-delay", dl() - 0.5));
+  $("#np-dlplus")?.addEventListener("click", () => setProp("sub-delay", dl() + 0.5));
+  $("#np-dl0")?.addEventListener("click", () => setProp("sub-delay", 0));
+  $("#set-size")?.addEventListener("input", (e) => { $("#set-sizev").textContent = e.target.value; });
+  $("#set-save")?.addEventListener("click", async () => {
+    const body = {
+      subtitles_enabled: $("#set-subon").checked,
+      subtitle_languages: [...new Set([$("#set-sl1").value, $("#set-sl2").value])],
+      audio_languages: [...new Set([$("#set-al1").value, $("#set-al2").value])],
+      subtitle_size: +$("#set-size").value,
+    };
+    try { S.settings = await api("/api/remote/settings", body); toast("✓ Opgeslagen"); } catch (e) { toast(e.message); }
+  });
+  if (st.playing) { const vv = $("#np-vol"); if (vv && st.volume != null) vv.value = st.volume; }
+}
+
+function updateNow(st) {
+  const p = $("#np-pause");
+  if (p) p.textContent = st.paused ? "▶ Verder" : "⏸ Pauze";
+  if (st.duration && $("#np-prog")) {
+    $("#np-prog div").style.width = `${Math.min(100, (st.position / st.duration) * 100)}%`;
+    $("#np-pos").textContent = mmss(st.position);
+    $("#np-dur").textContent = `${mmss(st.duration)}  (nog ${mmss(st.duration - st.position)})`;
+  }
+  if ($("#np-buf")) {
+    const c = Math.floor(st.cache_seconds || 0);
+    $("#np-buf").textContent = st.paused ? `Gepauzeerd — ${c >= 60 ? Math.floor(c / 60) + " min" : c + " s"} bewaard` : "";
+  }
+  if ($("#np-epg") && st.epg?.length) {
+    $("#np-epg").innerHTML = st.epg.map((e, i) => `<div class="epgnow"><span>${i ? "Straks" : "Nu"} ${new Date(e.start * 1000).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</span>${esc(e.title || "")}</div>`).join("");
+  }
+  const vv = $("#np-vol");
+  if (vv && document.activeElement !== vv && st.volume != null) { vv.value = st.volume; $("#np-volv").textContent = Math.round(st.volume) + "%"; }
+  if ($("#np-szv")) $("#np-szv").textContent = `${(+(st.sub_scale || 1)).toFixed(1)}x`;
+  if ($("#np-dlv")) $("#np-dlv").textContent = `${(+(st.sub_delay || 0)).toFixed(1)} s`;
+}
 
 /* ---------- start ---------- */
 async function start() {
