@@ -185,6 +185,8 @@ class Player:
             self.proc = None
             self.item = None
             self._close_sock()
+            if not self.dry_run:
+                self._kill_strays()
 
     def command(self, name: str):
         """Bediening vanuit de UI of het portaal (bijv. ondertitel wisselen)."""
@@ -245,7 +247,25 @@ class Player:
         a.append(stream["url"])
         return a
 
+    def _kill_strays(self):
+        """Ruim elk mpv-proces van deze player op (ook 'wezen' waar we het spoor van kwijt zijn),
+        zodat er nooit twee films tegelijk spelen."""
+        mark = f"--input-ipc-server={self.sock_path}".encode()
+        me = self.proc.pid if self.proc and self.proc.poll() is None else None
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit() or int(pid) == me:
+                continue
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    if mark not in f.read().split(b"\0"):
+                        continue
+                os.kill(int(pid), 15)
+                log.info("Achtergebleven mpv (pid %s) gestopt", pid)
+            except (OSError, ValueError):
+                continue
+
     def _spawn(self, item, episode, stream, title, start):
+        self._kill_strays()
         self.item, self.episode, self.title = item, episode, title
         self.position = self.duration = 0.0
         if self.dry_run:
@@ -409,7 +429,13 @@ class Player:
             pass
         finally:
             s.close()
-            if proc is self.proc:
+            # Alleen opruimen als mpv echt gestopt is; anders houden we het proces vast zodat
+            # stop() het later nog kan beëindigen (geen film die 'onzichtbaar' doorspeelt).
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+            if proc is self.proc and proc.poll() is not None:
                 with self._lock:
                     self._save_progress()
                     self.item = None
