@@ -242,6 +242,9 @@ class Player:
             self._close_sock()
             if not self.dry_run:
                 self._kill_strays()
+                # na een film (bijv. 24 Hz) het menu weer op 50 Hz
+                threading.Thread(target=match_refresh, args=(50,), daemon=True).start()
+                self._fps = 0
 
     def command(self, name: str):
         """Bediening vanuit de UI of het portaal (bijv. ondertitel wisselen)."""
