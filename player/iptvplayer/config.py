@@ -36,6 +36,7 @@ DEFAULT_SETTINGS = {
     "subtitles_enabled": True,          # ondertitels standaard aan als ze er zijn
     "subtitle_languages": ["nl", "en"],  # voorkeursvolgorde
     "subtitle_size": 46,                 # mpv sub-font-size (op 720p-schaal)
+    "subtitle_color": "wit",             # wit of geel
     "audio_languages": ["nl", "en"],
     "show_clock": True,
 }

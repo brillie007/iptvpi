@@ -286,7 +286,8 @@ class Player:
              f"--slang={_langs(s.get('subtitle_languages'))}",
              f"--alang={_langs(s.get('audio_languages'))}",
              f"--sid={'auto' if s.get('subtitles_enabled', True) else 'no'}",
-             f"--sub-font-size={int(s.get('subtitle_size', 46))}"]
+             f"--sub-font-size={int(s.get('subtitle_size', 46))}",
+             f"--sub-color={'#FFFFEE00' if s.get('subtitle_color') == 'geel' else '#FFFFFFFF'}"]
         a += _cache_args()
         dev = hdmi_audio_device()
         if dev:

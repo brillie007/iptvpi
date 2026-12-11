@@ -145,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(update_status())
                 if path == "/api/remote/settings":
                     st = config.load_state()["settings"]
-                    keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "audio_languages")
+                    keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "subtitle_color", "audio_languages")
                     return self._json({k: st.get(k) for k in keys})
                 if path == "/api/epg":
                     return self._json(catalog.item_epg(q["id"]))
@@ -175,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
                     player.set_prop(str(b.get("prop", "")), b.get("value"))
                     return self._json({"ok": True})
                 if path == "/api/remote/settings":
-                    keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "audio_languages")
+                    keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "subtitle_color", "audio_languages")
                     state = config.load_state()
                     local = state.setdefault("local_settings", {})
                     for k in keys:

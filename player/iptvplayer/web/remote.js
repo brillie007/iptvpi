@@ -306,6 +306,7 @@ function settingsHtml(cfg) {
     <label>Ondertitels</label><div class="inline"><label class="inline" style="color:inherit"><input type="checkbox" id="set-subon" ${cfg.subtitles_enabled !== false ? "checked" : ""}> Automatisch aanzetten als ze er zijn</label></div>
     <label>Voorkeurstaal ondertitels</label><div class="inline"><select id="set-sl1">${opt(sl[0])}</select> daarna <select id="set-sl2">${opt(sl[1])}</select></div>
     <label>Voorkeurstaal geluid</label><div class="inline"><select id="set-al1">${opt(al[0])}</select> daarna <select id="set-al2">${opt(al[1])}</select></div>
+    <label>Kleur ondertitels</label><div class="inline"><select id="set-color"><option value="wit" ${cfg.subtitle_color !== "geel" ? "selected" : ""}>Wit</option><option value="geel" ${cfg.subtitle_color === "geel" ? "selected" : ""}>Geel</option></select></div>
     <label>Ondertitelgrootte</label><div class="inline"><input type="range" id="set-size" min="30" max="80" step="2" value="${cfg.subtitle_size || 46}"><span id="set-sizev">${cfg.subtitle_size || 46}</span></div>
     <label></label><div class="inline"><button class="play" id="set-save">Opslaan</button><span class="muted">Geldt vanaf de volgende film of zender.</span></div>
   </div></div>`;
@@ -347,6 +348,7 @@ function bindNow(st) {
       subtitle_languages: [...new Set([$("#set-sl1").value, $("#set-sl2").value])],
       audio_languages: [...new Set([$("#set-al1").value, $("#set-al2").value])],
       subtitle_size: +$("#set-size").value,
+      subtitle_color: $("#set-color").value,
     };
     try { S.settings = await api("/api/remote/settings", body); toast("✓ Opgeslagen"); } catch (e) { toast(e.message); }
   });
