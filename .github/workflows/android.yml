@@ -1,0 +1,54 @@
+# Android TV-app (IPTVPi.apk) bouwen.
+# Bij elke release (tag v*) wordt de APK gebouwd en als IPTVPi.apk bij de release gezet.
+# De Pi verwijst http://<pi>:8091/apk naar de nieuwste versie.
+name: Android-app bouwen
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versie bepalen
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="$(cat VERSION)-test.${GITHUB_RUN_NUMBER}"; fi
+          echo "V=$V" >> "$GITHUB_ENV"
+          echo "VC=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: APK bouwen
+        working-directory: android
+        run: |
+          base64 -d keystore.b64 > release.jks
+          gradle --no-daemon assembleRelease -PversionName="$V" -PversionCode="$VC"
+          cp app/build/outputs/apk/release/app-release.apk IPTVPi.apk
+          ls -l IPTVPi.apk
+
+      - name: Bij de release zetten
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/IPTVPi.apk
+
+      - name: Als artifact bewaren
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPTVPi-apk
+          path: android/IPTVPi.apk
