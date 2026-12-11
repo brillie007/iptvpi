@@ -63,7 +63,8 @@ class XtreamSource(Source):
                     "epg_id": s.get("epg_channel_id") or None,
                     "ref": str(s.get(id_field)),
                     "extra": {"ext": s.get("container_extension"), "rating": s.get("rating"),
-                              "plot": s.get("plot"), "year": s.get("year") or s.get("releaseDate")},
+                              "plot": s.get("plot"), "year": s.get("year") or s.get("releaseDate"),
+                              "genre": s.get("genre")},
                 })
         return cats, items
 
