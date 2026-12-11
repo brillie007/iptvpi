@@ -3,7 +3,7 @@ import logging
 import threading
 import time
 
-from . import catalog, config, portal, server
+from . import catalog, config, meta, portal, server
 
 
 def _refresher():
@@ -24,6 +24,9 @@ def main():
     if config.PORTAL_URL:
         portal.start()
     threading.Thread(target=_refresher, daemon=True).start()
+    # Genres per film ophalen voor het genrefilter (rustig, op de achtergrond)
+    threading.Thread(target=meta.run, daemon=True, name="genres",
+                     args=(catalog.get_source, lambda: server.player.status().get("playing"))).start()
     server.serve()
 
 

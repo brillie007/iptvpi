@@ -233,7 +233,7 @@ def parse_category(name: str):
     return code, COUNTRIES.get(code) if code else None, genre or "Algemeen"
 
 
-def items(kind=None, category=None, q=None, offset=0, limit=200, categories=None):
+def items(kind=None, category=None, q=None, offset=0, limit=200, categories=None, genre=None):
     sql = ("SELECT i.id,i.kind,i.name,i.logo,i.number,i.epg_id,i.category_id,i.extra,"
            "(f.item_id IS NOT NULL) AS fav FROM items i LEFT JOIN favorites f ON f.item_id=i.id")
     where, params = [], []
@@ -255,6 +255,11 @@ def items(kind=None, category=None, q=None, offset=0, limit=200, categories=None
     if q:
         where.append("i.name LIKE ?")
         params.append(f"%{q}%")
+    if genre:
+        from . import meta
+        meta._ensure()
+        where.append("i.id IN (SELECT item_id FROM item_meta WHERE genres LIKE ?)")
+        params.append(f"%|{genre}|%")
     if where:
         sql += " WHERE " + " AND ".join(where)
     order = "f.added" if kind == "favorites" else "i.source_id, COALESCE(i.number, 999999), i.sort"

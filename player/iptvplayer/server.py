@@ -142,7 +142,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(catalog.items(
                         kind=q.get("kind"), category=q.get("category"), q=q.get("q"),
                         categories=[c for c in (q.get("categories") or "").split(",") if c] or None,
+                        genre=q.get("genre") or None,
                         offset=int(q.get("offset", 0)), limit=min(int(q.get("limit", 200)), 1000)))
+                if path == "/api/genres":
+                    from . import meta
+                    cats = [c for c in (q.get("categories") or "").split(",") if c] or None
+                    meta.set_focus(cats or [])
+                    return self._json(meta.genre_counts(q.get("kind", "movie"), cats))
                 if path == "/api/update":
                     return self._json(update_status())
                 if path == "/api/remote/settings":
@@ -219,7 +225,7 @@ class Handler(BaseHTTPRequestHandler):
 
 # ---------------- bediening vanaf pc/telefoon ----------------
 REMOTE_GET = {"/api/categories", "/api/items", "/api/series", "/api/item", "/api/player", "/api/epg",
-              "/api/remote/settings", "/api/update"}
+              "/api/remote/settings", "/api/update", "/api/genres"}
 REMOTE_POST = {"/api/update", "/api/play", "/api/player/command", "/api/player/track", "/api/favorite", "/api/player/set",
                "/api/remote/settings"}
 _fails: dict[str, list[float]] = {}
