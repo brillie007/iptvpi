@@ -69,7 +69,12 @@ fi
 if [ "${SSH,,}" = "aan" ]; then systemctl enable --now --no-block ssh.service >/dev/null 2>&1 || true
 else systemctl disable --now --no-block ssh.service >/dev/null 2>&1 || true; fi
 if [ "${UPD,,}" = "uit" ]; then systemctl disable --now --no-block iptv-update.timer >/dev/null 2>&1 || true
-else systemctl enable --now --no-block iptv-update.timer >/dev/null 2>&1 || true; fi
+else
+	systemctl enable --now --no-block iptv-update.timer >/dev/null 2>&1 || true
+	# nieuw schema (elk half uur) direct laten gelden na een update
+	systemctl try-restart --no-block iptv-update.timer >/dev/null 2>&1 || true
+fi
+systemctl enable --now --no-block iptv-update.path >/dev/null 2>&1 || true
 
 # --- Raspberry Pi Connect ---
 if [ "${CONNECT,,}" = "uit" ]; then

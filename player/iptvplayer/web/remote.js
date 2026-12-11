@@ -249,6 +249,7 @@ async function renderNow(force) {
     $("#nowview").innerHTML = st.playing ? nowPlayingHtml(st) : nothingHtml(st);
     if (!S.settings) S.settings = await api("/api/remote/settings").catch(() => ({}));
     $("#nowview").insertAdjacentHTML("beforeend", settingsHtml(S.settings || {}));
+    $("#nowview").insertAdjacentHTML("beforeend", updateHtml(await api("/api/update").catch(() => ({}))));
     bindNow(st);
   }
   if (st.playing) updateNow(st);
@@ -289,6 +290,15 @@ function nowPlayingHtml(st) {
     </div></div>`;
 }
 
+function updateHtml(u) {
+  u = u || {};
+  const t = u.time ? new Date(u.time * 1000).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  return `<div class="section"><h3>Updates</h3><div class="grid2">
+    <label>Status</label><div id="upd-msg">${u.requested ? "Bijwerken aangevraagd…" : esc(u.message || "Onbekend")}${t ? ` <span class="muted">(${t})</span>` : ""}</div>
+    <label></label><div class="inline"><button class="play" id="upd-now">Nu bijwerken</button><span class="muted">Stopt wat er speelt als er een nieuwe versie is.</span></div>
+  </div></div>`;
+}
+
 function settingsHtml(cfg) {
   const opt = (sel) => LANGS.map(([c, n]) => `<option value="${c}" ${sel === c ? "selected" : ""}>${n}</option>`).join("");
   const sl = cfg.subtitle_languages || ["nl", "en"], al = cfg.audio_languages || ["nl", "en"];
@@ -326,6 +336,10 @@ function bindNow(st) {
   $("#np-dlmin")?.addEventListener("click", () => setProp("sub-delay", dl() - 0.5));
   $("#np-dlplus")?.addEventListener("click", () => setProp("sub-delay", dl() + 0.5));
   $("#np-dl0")?.addEventListener("click", () => setProp("sub-delay", 0));
+  $("#upd-now")?.addEventListener("click", async () => {
+    try { const u = await api("/api/update", {}); $("#upd-msg").textContent = "Bijwerken aangevraagd…"; toast("Zoeken naar updates…"); }
+    catch (e) { toast(e.message); }
+  });
   $("#set-size")?.addEventListener("input", (e) => { $("#set-sizev").textContent = e.target.value; });
   $("#set-save")?.addEventListener("click", async () => {
     const body = {
