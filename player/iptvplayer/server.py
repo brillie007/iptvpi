@@ -179,6 +179,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(player.status())
                 if path == "/api/update":
                     return self._json(request_update())
+                if path == "/api/pcstream":
+                    # Stream-adres om op de pc (VLC) af te spelen; de tv speelt gewoon door
+                    it = catalog.get_item(str(b.get("item_id", "")))
+                    if not it:
+                        return self._json({"error": "Onbekend item"}, 404)
+                    ep = b.get("episode")
+                    st = catalog.get_source(it["source_id"]).resolve(it, ep)
+                    title = it["name"] + (f" - {ep.get('name')}" if ep else "")
+                    return self._json({"url": st["url"], "title": title, "user_agent": st.get("user_agent"),
+                                       "headers": st.get("headers") or {}, "subtitles": st.get("subtitles") or []})
                 if path == "/api/player/set":
                     player.set_prop(str(b.get("prop", "")), b.get("value"))
                     return self._json({"ok": True})
@@ -226,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
 # ---------------- bediening vanaf pc/telefoon ----------------
 REMOTE_GET = {"/api/categories", "/api/items", "/api/series", "/api/item", "/api/player", "/api/epg",
               "/api/remote/settings", "/api/update", "/api/genres"}
-REMOTE_POST = {"/api/update", "/api/play", "/api/player/command", "/api/player/track", "/api/favorite", "/api/player/set",
+REMOTE_POST = {"/api/update", "/api/pcstream", "/api/play", "/api/player/command", "/api/player/track", "/api/favorite", "/api/player/set",
                "/api/remote/settings"}
 _fails: dict[str, list[float]] = {}
 _fails_lock = threading.Lock()

@@ -114,3 +114,10 @@ input[type=range] { width: 220px; accent-color: var(--accent); }
 #filters { display: flex; flex-direction: column; gap: 2px; padding: 0 12px 10px; }
 #filters .catlabel { border-top: 0; padding: 8px 6px 4px; }
 #filters select { max-width: none; width: 100%; padding: 8px; }
+
+/* afspelen op pc */
+.pcbtn { background: none; border: 1px solid transparent; padding: 4px 8px; margin-left: auto; opacity: .55; }
+.ch .pcbtn { flex: none; }
+.ep .pcbtn { margin-left: 8px; }
+.pcbtn:hover { opacity: 1; border-color: var(--accent); }
+.ep .d { margin-left: auto; }

@@ -106,7 +106,8 @@ function render(rows) {
       const now = it.now ? `<div class="muted">${esc(it.now.title || "")}</div>` : "";
       return `<div class="card ch" data-i="${idx}">${it.number ? `<span class="num">${it.number}</span>` : ""}
         ${it.logo ? `<img src="${esc(it.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<div class="logo"></div>`}
-        <div class="info"><div>${it.fav ? '<span class="fav">★</span> ' : ""}${esc(it.name)}</div>${now}</div></div>`;
+        <div class="info"><div>${it.fav ? '<span class="fav">★</span> ' : ""}${esc(it.name)}</div>${now}</div>
+        <button class="pcbtn" title="Afspelen op deze pc (VLC)">💻</button></div>`;
     }
     const img = it.logo ? `style="background-image:url('${esc(it.logo).replace(/'/g, "%27")}')"` : "";
     return `<div class="card" data-i="${idx}"><div class="poster" ${img}>${it.logo ? "" : it.kind === "series" ? "▤" : "🎬"}</div>
@@ -124,6 +125,29 @@ async function play(item, episode, resume = true) {
   toast(`Starten op de tv: ${item.name}${episode ? " – " + (episode.name || "") : ""}`);
   try { await api("/api/play", { item_id: item.id, episode: episode || null, resume }); closeModal(); pollPlayer(); }
   catch (e) { toast(`Afspelen mislukt: ${e.message}`, 5000); }
+}
+
+/* Afspelen op deze pc: de Pi geeft het stream-adres, Windows opent het lijstje in VLC */
+async function pcPlay(item, episode) {
+  try {
+    const r = await api("/api/pcstream", { item_id: item.id, episode: episode || null });
+    const lines = ["#EXTM3U", `#EXTINF:-1,${r.title}`];
+    if (r.user_agent) lines.push(`#EXTVLCOPT:http-user-agent=${r.user_agent}`);
+    const ref = r.headers && (r.headers.Referer || r.headers.referer);
+    if (ref) lines.push(`#EXTVLCOPT:http-referrer=${ref}`);
+    lines.push(r.url, "");
+    const blob = new Blob([lines.join("\r\n")], { type: "audio/x-mpegurl" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (r.title || "film").replace(/[^\w\- ]+/g, "").trim().slice(0, 60) + ".m3u";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    let first = false;
+    try { first = !localStorage.getItem("pcplay-hint"); localStorage.setItem("pcplay-hint", "1"); } catch { /* geen opslag */ }
+    toast(first
+      ? "Open het gedownloade bestand met VLC. Tip: klik in Edge bij de download op ⋯ → 'Altijd bestanden van dit type openen'."
+      : `Openen in VLC: ${r.title}`, first ? 9000 : 3000);
+  } catch (e) { toast(`Afspelen op pc mislukt: ${e.message}`, 5000); }
 }
 
 async function toggleFav(item) {
@@ -155,11 +179,13 @@ async function openMovie(item) {
     <div class="acts">
       ${info.resume > 60 ? `<button class="play" id="m-resume">▶ Verder kijken (${mmss(info.resume)})</button><button id="m-start">⟲ Vanaf het begin</button>`
                          : `<button class="play" id="m-start">▶ Afspelen op tv</button>`}
+      <button id="m-pc">💻 Afspelen op pc</button>
       <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button>
     </div></div>`);
   backdrop(d);
   $("#m-resume")?.addEventListener("click", () => play(item, null, true));
   $("#m-start").addEventListener("click", () => play(item, null, false));
+  $("#m-pc").addEventListener("click", () => pcPlay(item));
   $("#m-fav").addEventListener("click", () => toggleFav(item).then(closeModal));
 }
 
@@ -181,10 +207,13 @@ async function openSeries(item) {
       <div style="flex:1;min-width:0"><h2>${esc(info.name)}</h2>${detailHtml(d)}
       <div class="seasons">${info.seasons.map((s, i) => `<button data-s="${i}" class="${i === si ? "on" : ""}">${esc(s.name)}</button>`).join("")}
         <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button></div>
-      <div>${season.episodes.map((e, i) => `<div class="ep" data-e="${i}"><span class="n">${esc(e.num ?? "")}</span><span>${esc(e.name)}</span><span class="d">${esc(e.duration || "")}</span><span>▶</span></div>`).join("")}</div></div>`);
+      <div>${season.episodes.map((e, i) => `<div class="ep" data-e="${i}"><span class="n">${esc(e.num ?? "")}</span><span>${esc(e.name)}</span><span class="d">${esc(e.duration || "")}</span><button class="pcbtn" data-pc="${i}" title="Afspelen op deze pc (VLC)">💻</button><span>▶ tv</span></div>`).join("")}</div></div>`);
     backdrop(d);
     $("#mbox").querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => show(+b.dataset.s)));
-    $("#mbox").querySelectorAll("[data-e]").forEach((r) => r.addEventListener("click", () => play(item, season.episodes[+r.dataset.e])));
+    $("#mbox").querySelectorAll("[data-e]").forEach((r) => r.addEventListener("click", (ev) => {
+      const ep = season.episodes[+r.dataset.e];
+      if (ev.target.closest(".pcbtn")) pcPlay(item, ep); else play(item, ep);
+    }));
     $("#m-fav").addEventListener("click", () => toggleFav(item).then(closeModal));
   };
   show(0);
@@ -193,6 +222,7 @@ async function openSeries(item) {
 $("#grid").addEventListener("click", (e) => {
   const c = e.target.closest(".card"); if (!c) return;
   const it = S.items[+c.dataset.i]; if (!it) return;
+  if (e.target.closest(".pcbtn")) { pcPlay(it); return; }
   if (it.kind === "live" || it.extra?.playable) play(it);
   else if (it.kind === "series") openSeries(it);
   else openMovie(it);
@@ -313,6 +343,7 @@ function nowPlayingHtml(st) {
         ${live ? "" : `<button data-c="seek_fwd">30 s ⟳</button>`}
         ${live ? `<button data-c="zap_prev">▲ Vorige zender</button><button data-c="zap_next">▼ Volgende zender</button>` : ""}
         <button data-c="stop" class="stop">■ Stoppen</button>
+        <button id="np-pc">💻 Ook op pc kijken</button>
       </div>
     </div></div>
     <div class="section"><h3>Geluid en ondertitels</h3><div class="grid2">
@@ -356,6 +387,7 @@ function bindNow(st) {
     const l = st.last; toast(`Starten op de tv: ${l.title}`);
     api("/api/play", { item_id: l.item_id, episode: l.episode || null, resume: true }).then(pollPlayer).catch((e) => toast(e.message, 5000));
   });
+  $("#np-pc")?.addEventListener("click", () => pcPlay({ id: st.item_id }, st.episode));
   $("#np-pause")?.addEventListener("click", () => setProp("pause", !S.playing?.paused));
   $("#np-prog")?.addEventListener("click", (e) => {
     const r = e.currentTarget.getBoundingClientRect(), d = S.playing?.duration;
