@@ -149,6 +149,9 @@ class Handler(BaseHTTPRequestHandler):
                     cats = [c for c in (q.get("categories") or "").split(",") if c] or None
                     meta.set_focus(cats or [])
                     return self._json(meta.genre_counts(q.get("kind", "movie"), cats))
+                if path == "/api/neighbour":
+                    nb = catalog.neighbour(q.get("id", ""), int(q.get("step", "1") or 1))
+                    return self._json(nb or {}, 200 if nb else 404)
                 if path == "/api/update":
                     return self._json(update_status())
                 if path == "/api/remote/settings":
@@ -179,6 +182,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(player.status())
                 if path == "/api/update":
                     return self._json(request_update())
+                if path == "/api/progress":
+                    # Voortgang van een andere speler (Android-tv-app): zelfde sleutel als op de Pi
+                    it_id, ep = str(b.get("item_id", "")), b.get("episode")
+                    key = f"{it_id}#{ep['id']}" if isinstance(ep, dict) and ep.get("id") else it_id
+                    catalog.save_progress(key, float(b.get("position") or 0), float(b.get("duration") or 0))
+                    return self._json({"ok": True})
                 if path == "/api/pcstream":
                     # Stream-adres om op de pc (VLC) af te spelen; de tv speelt gewoon door
                     it = catalog.get_item(str(b.get("item_id", "")))
@@ -187,8 +196,12 @@ class Handler(BaseHTTPRequestHandler):
                     ep = b.get("episode")
                     st = catalog.get_source(it["source_id"]).resolve(it, ep)
                     title = it["name"] + (f" - {ep.get('name')}" if ep else "")
+                    key = f"{it['id']}#{ep['id']}" if isinstance(ep, dict) and ep.get("id") else it["id"]
                     return self._json({"url": st["url"], "title": title, "user_agent": st.get("user_agent"),
-                                       "headers": st.get("headers") or {}, "subtitles": st.get("subtitles") or []})
+                                       "headers": st.get("headers") or {}, "subtitles": st.get("subtitles") or [],
+                                       "item_id": it["id"], "kind": it["kind"], "episode": ep,
+                                       "resume": catalog.get_progress(key) if it["kind"] != "live" else 0,
+                                       "number": it.get("number"), "logo": it.get("logo")})
                 if path == "/api/player/set":
                     player.set_prop(str(b.get("prop", "")), b.get("value"))
                     return self._json({"ok": True})
@@ -295,8 +308,22 @@ class RemoteHandler(Handler):
         if method == "GET":
             if path in ("/", "/index.html", "/remote"):
                 return self._static("remote.html")
-            if path in ("/manifest.webmanifest", "/static/remote.js", "/static/remote.css", "/static/icon.svg"):
+            if path in ("/manifest.webmanifest", "/static/remote.js", "/static/remote.css", "/static/icon.svg",
+                        "/static/app.js", "/static/style.css"):
                 return self._static(path.rsplit("/", 1)[1])
+            if path == "/tv":
+                # Tv-interface voor de Android-tv-app (na koppelen met de sleutel)
+                if not self._authed():
+                    self.send_response(302)
+                    self.send_header("Location", "/?next=tv")
+                    self.end_headers()
+                    return
+                return self._static("index.html")
+            if path == "/apk":
+                self.send_response(302)
+                self.send_header("Location", "https://github.com/brillie007/iptvpi/releases/latest/download/IPTVPi.apk")
+                self.end_headers()
+                return
             if path == "/api/remote/whoami":
                 st = config.load_state()
                 return self._json({"paired": self._authed(), "name": socket.gethostname(),
@@ -307,7 +334,9 @@ class RemoteHandler(Handler):
             return self._json({"error": "Verboden"}, 403)
         if method == "POST" and path == "/api/remote/login":
             return self._login()
-        if (method == "GET" and path in REMOTE_GET) or (method == "POST" and path in REMOTE_POST):
+        if (method == "GET" and path in REMOTE_GET) or (method == "POST" and path in REMOTE_POST) \
+                or path.startswith("/api/"):
+            # gekoppelde apparaten (pc-app, Android-tv-app) mogen de hele API gebruiken
             if not self._authed():
                 return self._json({"error": "Niet gekoppeld"}, 401)
             return super()._route(method)

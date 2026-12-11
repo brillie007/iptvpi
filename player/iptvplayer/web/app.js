@@ -7,8 +7,11 @@ const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("nl-NL", { hour: "2-di
 const mmss = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h}:${String(m).padStart(2, "0")}` : `${m} min`; };
 
+/* In de Android-tv-app draait deze interface in een WebView; de tv speelt zelf af. */
+const ANDROID = typeof window.IPTVAndroid !== "undefined";
+
 async function api(path, body) {
-  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-IPTV-Remote": "1" }, body: JSON.stringify(body) };
   const r = await fetch(path, opt);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Fout ${r.status}`);
@@ -258,6 +261,16 @@ async function settingsAction(row) {
 /* ---------------- afspelen ---------------- */
 async function play(item, episode, resume = true) {
   toast(`Starten: ${item.name}${episode ? " – " + episode.name : ""}`, 3000);
+  if (ANDROID) {
+    // De tv speelt zelf af: haal het stream-adres bij de Pi en geef het aan de app
+    try {
+      const st = await api("/api/pcstream", { item_id: item.id, episode: episode || null });
+      if (!resume) st.resume = 0;
+      st.title = st.title || item.name;
+      window.IPTVAndroid.play(JSON.stringify(st));
+    } catch (e) { toast(`Afspelen mislukt: ${e.message}`, 5000); }
+    return;
+  }
   try { await api("/api/play", { item_id: item.id, episode: episode || null, resume }); }
   catch (e) { toast(`Afspelen mislukt: ${e.message}`, 5000); }
 }
@@ -372,8 +385,14 @@ function onKey(e) {
 
   // Speelt er nog iets terwijl de interface de toetsen krijgt? Dan staat het afspeelvenster
   // achter het menu (geluid loopt door). Eerst vragen: stoppen of terug naar het beeld.
-  if (S.player?.playing && !S.overlay) { openNowPlaying(S.player); return; }
+  if (!ANDROID && S.player?.playing && !S.overlay) { openNowPlaying(S.player); return; }
   if (S.overlay) return overlayKey(k, e);
+
+  // Android-tv-app: twee keer Terug in het hoofdmenu = app sluiten
+  if (ANDROID && k === "Escape" && S.zone === "menu") {
+    if (Date.now() - (S.lastBack || 0) < 2000) { window.IPTVAndroid.exit(); return; }
+    S.lastBack = Date.now(); toast("Nogmaals terug om af te sluiten", 2000); return;
+  }
 
   if (k === "f" || k === "F" || k === "ColorF2Yellow") {
     if (S.zone === "items" && S.view !== "settings") toggleFav(S.items[S.itemIdx]);
@@ -441,7 +460,7 @@ async function pollPlayer() {
   try { S.player = await api("/api/player"); } catch { /* stil */ }
   if (S.overlay?.type === "nowplaying" && !S.player?.playing) closeOverlay();
 }
-setInterval(pollPlayer, 1500); pollPlayer();
+if (!ANDROID) { setInterval(pollPlayer, 1500); pollPlayer(); }
 
 function openNowPlaying(pl) {
   const btns = [
