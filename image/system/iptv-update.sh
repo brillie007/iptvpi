@@ -57,7 +57,7 @@ mv "$APP" "$APP.old" && mv "$APP.new" "$APP"
 # Systeemscripts en services meeverversen als ze in het pakket zitten
 if [ -d "$APP/system" ]; then
 	install -m 755 "$APP"/system/iptv-*.sh /usr/local/sbin/ 2>/dev/null
-	for u in "$APP"/system/*.service "$APP"/system/*.timer; do
+	for u in "$APP"/system/*.service "$APP"/system/*.timer "$APP"/system/*.path; do
 		[ -f "$u" ] || continue
 		dest="/etc/systemd/system/$(basename "$u")"
 		cp "$u" "$dest"

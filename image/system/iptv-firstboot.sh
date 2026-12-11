@@ -74,6 +74,11 @@ else
 	# nieuw schema (elk half uur) direct laten gelden na een update
 	systemctl try-restart --no-block iptv-update.timer >/dev/null 2>&1 || true
 fi
+# Knop "Nu bijwerken": unit installeren als een oudere updater hem niet meekopieerde
+SRC=/opt/iptv-player/system/iptv-update.path
+if [ -f "$SRC" ] && ! cmp -s "$SRC" /etc/systemd/system/iptv-update.path; then
+	cp "$SRC" /etc/systemd/system/iptv-update.path && systemctl daemon-reload
+fi
 systemctl enable --now --no-block iptv-update.path >/dev/null 2>&1 || true
 
 # --- Raspberry Pi Connect ---
