@@ -182,7 +182,10 @@ class StalkerSource(Source):
                     "logo": v.get("screenshot_uri") or v.get("cover_big") or None,
                     "number": None, "epg_id": None, "ref": v.get("cmd") or "",
                     "extra": {"typ": typ, "vid": v.get("id"), "plot": v.get("description"),
-                              "year": v.get("year"), "rating": v.get("rating_imdb")},
+                              "year": v.get("year"), "rating": v.get("rating_imdb"),
+                              "genre": v.get("genres_str"), "director": v.get("director"),
+                              "cast": v.get("actors"), "country": v.get("country"),
+                              "duration": f"{v['time']} min" if str(v.get("time") or "").isdigit() and v.get("time") != "0" else None},
                 })
             total = int(js.get("total_items") or 0) if isinstance(js, dict) else 0
             per = int(js.get("max_page_items") or 14) if isinstance(js, dict) else 14
@@ -204,6 +207,11 @@ class StalkerSource(Source):
                             "cmd": s.get("cmd"), "series": n})
             seasons.append({"name": s.get("name") or "Seizoen", "num": s.get("id"), "episodes": eps})
         return {"seasons": seasons, "plot": extra.get("plot")}
+
+    def details(self, item):
+        ex = item.get("extra") or {}
+        keys = ("plot", "year", "rating", "genre", "director", "cast", "country", "duration")
+        return {k: str(ex[k]) for k in keys if ex.get(k) not in (None, "", "0", "N/A")}
 
     def _link(self, typ, cmd, series=""):
         js = self._q({"type": typ, "action": "create_link", "cmd": cmd, "series": str(series),

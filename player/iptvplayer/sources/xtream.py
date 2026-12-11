@@ -90,6 +90,15 @@ class XtreamSource(Source):
             subs = episode.get("subtitles") or []
         return {"url": url, "headers": {}, "user_agent": None, "subtitles": subs}
 
+    def details(self, item):
+        if item["kind"] == "movie":
+            data = self._api("get_vod_info", vod_id=item["ref"]) or {}
+        elif item["kind"] == "series":
+            data = self._api("get_series_info", series_id=item["ref"]) or {}
+        else:
+            return {}
+        return _details_from_info((data or {}).get("info") or {})
+
     def series_info(self, item):
         data = self._api("get_series_info", series_id=item["ref"]) or {}
         eps = data.get("episodes") or {}
@@ -111,7 +120,9 @@ class XtreamSource(Source):
                 })
             seasons.append({"name": f"Seizoen {snum}", "num": snum, "episodes": episodes})
         info = data.get("info") or {}
-        return {"seasons": seasons, "plot": info.get("plot"), "cover": info.get("cover")}
+        out = _details_from_info(info)
+        out.update({"seasons": seasons, "plot": out.get("plot") or info.get("plot"), "cover": info.get("cover")})
+        return out
 
     def epg_urls(self):
         urls = super().epg_urls()
@@ -133,3 +144,52 @@ def _subtitle_urls(info: dict) -> list:
         if isinstance(s, str) and s.startswith(("http://", "https://")):
             out.append(s)
     return out
+
+
+def _first(info: dict, *keys):
+    for k in keys:
+        v = info.get(k)
+        if isinstance(v, list):
+            v = next((x for x in v if x), None)
+        if v not in (None, "", "0", 0, "N/A"):
+            return str(v).strip()
+    return None
+
+
+def _details_from_info(info: dict) -> dict:
+    """Xtream 'info'-blok (get_vod_info / get_series_info) naar vaste velden."""
+    if not isinstance(info, dict):
+        return {}
+    rating = _first(info, "rating", "rating_imdb")
+    try:
+        rating = f"{float(rating):.1f}" if rating else None
+        if rating == "0.0":
+            rating = None
+    except ValueError:
+        pass
+    dur = _first(info, "duration")
+    if not dur and str(info.get("episode_run_time") or "").isdigit():
+        dur = f"{info['episode_run_time']} min"
+    if dur and ":" in dur:  # 01:52:00 -> 1 u 52 min
+        try:
+            h, m = (int(x) for x in dur.split(":")[:2])
+            dur = f"{h} u {m} min" if h else f"{m} min"
+        except ValueError:
+            pass
+    year = _first(info, "year", "releasedate", "releaseDate", "release_date")
+    if year and len(year) >= 4 and year[:4].isdigit():
+        year = year[:4]
+    out = {
+        "plot": _first(info, "plot", "description"),
+        "rating": rating,
+        "year": year,
+        "genre": _first(info, "genre"),
+        "duration": dur,
+        "director": _first(info, "director"),
+        "cast": _first(info, "cast", "actors"),
+        "country": _first(info, "country"),
+        "backdrop": _first(info, "backdrop_path"),
+        "poster": _first(info, "movie_image", "cover_big", "cover"),
+        "tmdb_id": _first(info, "tmdb_id", "tmdb"),
+    }
+    return {k: v for k, v in out.items() if v}
