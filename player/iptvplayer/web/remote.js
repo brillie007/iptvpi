@@ -3,7 +3,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const PAGE = 120;
-const S = { country: "", kind: "movie", cat: null, q: "", items: [], offset: 0, done: false, loading: false, cats: [], tvs: [], target: "pi", update: null, updKey: "" };
+const S = { country: "", kind: "movie", cat: null, q: "", items: [], offset: 0, done: false, loading: false, cats: [], tvs: [], targets: ["pi"], update: null, updKey: "" };
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {
@@ -121,32 +121,43 @@ function render(rows) {
 const DESKTOP = window.IPTVDesktop || null;
 const tvLabel = (t) => t.name + (DESKTOP && t.id === DESKTOP.id ? " (deze pc)" : "");
 const tvById = (id) => S.tvs.find((t) => t.id === id);
+// Afspelen op: een of meer tv's tegelijk (knoppen die je aan/uit zet)
 function targetName() {
-  if (S.target === "all") return "alle tv's";
-  const t = tvById(S.target);
-  return t ? tvLabel(t) : DESKTOP && S.target === DESKTOP.id ? "deze pc" : "tv";
+  const names = S.targets.map((id) => { const t = tvById(id); return t ? tvLabel(t) : DESKTOP && id === DESKTOP.id ? "deze pc" : null; }).filter(Boolean);
+  if (!names.length) return "geen tv gekozen";
+  return names.length > 2 ? `${names.length} tv's` : names.join(" + ");
 }
-function targetOptions() {
-  const on = S.tvs.filter((t) => t.online);
-  return S.tvs.map((t) => `<option value="${esc(t.id)}" ${S.target === t.id ? "selected" : ""}>${esc(tvLabel(t))}${t.online ? "" : " (uit)"}</option>`).join("") +
-    (on.length > 1 ? `<option value="all" ${S.target === "all" ? "selected" : ""}>Alle tv's tegelijk</option>` : "");
+function saveTargets() {
+  try { localStorage.setItem("targets", JSON.stringify(S.targets)); } catch { /* geen opslag */ }
 }
-function setTarget(v) {
-  S.target = v;
-  try { localStorage.setItem("target", v); } catch { /* geen opslag */ }
-  renderTargets();
+function toggleTarget(id) {
+  if (S.targets.includes(id)) {
+    if (S.targets.length > 1) S.targets = S.targets.filter((x) => x !== id);   // minstens één blijft aan
+  } else S.targets = [...S.targets, id];
+  saveTargets(); renderTargets();
+}
+function setTarget(id) { S.targets = [id]; saveTargets(); renderTargets(); }
+function chipsHtml() {
+  return S.tvs.map((t) => `<button type="button" class="chip ${S.targets.includes(t.id) ? "on" : ""} ${t.online ? "" : "off"}" data-target="${esc(t.id)}" title="${t.online ? "Aan/uit zetten om hierop af te spelen" : "Staat uit of de app is niet open"}">
+      <span class="ck">${S.targets.includes(t.id) ? "✓" : ""}</span>${esc(tvLabel(t))}</button>`).join("") +
+    (S.tvs.filter((t) => t.online).length > 2 ? `<button type="button" class="chip all" data-target="*">Alle</button>` : "");
 }
 function renderTargets() {
-  // (de pc zelf meldt zich soms net na het laden van de pagina: dan niet wegkiezen)
-  if (S.target !== "all" && !tvById(S.target) && S.tvs.length && !(DESKTOP && S.target === DESKTOP.id)) S.target = S.tvs[0].id;
-  const html = targetOptions();
-  document.querySelectorAll(".tsel").forEach((sel) => {
-    if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
-    sel.value = S.target;
-  });
+  // tv's die niet (meer) bestaan weghalen; de pc zelf meldt zich soms net na het laden: die laten staan
+  if (S.tvs.length) {
+    S.targets = S.targets.filter((id) => tvById(id) || (DESKTOP && id === DESKTOP.id));
+    if (!S.targets.length) S.targets = [S.tvs[0].id];
+  }
+  const html = chipsHtml();
+  document.querySelectorAll(".tchips").forEach((el) => { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } });
   document.querySelectorAll(".tname").forEach((el) => { el.textContent = targetName(); });
 }
-document.addEventListener("change", (e) => { if (e.target.classList.contains("tsel")) setTarget(e.target.value); });
+document.addEventListener("click", (e) => {
+  const c = e.target.closest(".chip[data-target]"); if (!c) return;
+  e.preventDefault(); e.stopPropagation();
+  if (c.dataset.target === "*") { S.targets = S.tvs.filter((t) => t.online).map((t) => t.id); saveTargets(); renderTargets(); }
+  else toggleTarget(c.dataset.target);
+}, true);
 
 /* ---------- detail ---------- */
 function openModal(html) { $("#mbox").innerHTML = `<button class="close" title="Sluiten">✕</button>` + html; $("#modal").classList.remove("hidden"); renderTargets(); }
@@ -158,14 +169,14 @@ async function play(item, episode, resume = true) {
   const label = `${item.name}${episode ? " – " + (episode.name || "") : ""}`;
   toast(`Starten op ${targetName()}: ${label}`);
   try {
-    const r = await api("/api/tvs/play", { targets: S.target === "all" ? "all" : [S.target], item_id: item.id, episode: episode || null, resume });
+    const r = await api("/api/tvs/play", { targets: S.targets, item_id: item.id, episode: episode || null, resume });
     closeModal();
     toast(`▶ ${label} — op ${r.started.join(", ")}${r.problems.length ? ` (niet op: ${r.problems.join("; ")})` : ""}`, r.problems.length ? 6000 : 3000);
     setTimeout(pollTvs, 800);
   } catch (e) { toast(`Afspelen mislukt: ${e.message}`, 6000); }
 }
 
-const targetPicker = () => `<label class="tpick">op <select class="tsel"></select></label>`;
+const targetPicker = () => `<div class="tpick"><span>op</span><div class="tchips"></div></div>`;
 
 /* Afspelen op deze pc: de Pi geeft het stream-adres, Windows opent het lijstje in VLC */
 async function pcPlay(item, episode) {
@@ -335,9 +346,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) poll
 
 /* Balk onderaan: de gekozen tv als die speelt, anders de eerste tv die speelt */
 function footerTv() {
-  const sel = tvById(S.target);
-  if (sel?.online && sel.status?.playing) return sel;
-  return playingTvs()[0];
+  return S.targets.map(tvById).find((t) => t?.online && t.status?.playing) || playingTvs()[0];
 }
 function fillTracks(sel, type, tracks, noneLabel) {
   const list = tracks.filter((t) => t.type === type);
@@ -376,7 +385,7 @@ const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
 
 function renderNow(force) {
-  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.app_version, t.update, t.status?.playing, t.status?.item_id, t.status?.title,
+  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
     (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
   const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
     ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
@@ -400,6 +409,7 @@ function tvCardHtml(tv) {
       <b class="tvname">${esc(tvLabel(tv))}</b><span class="muted">${tv.type === "pi" ? "Raspberry Pi" : tv.type === "windows" ? "Windows-pc" : esc(tv.model || "Android-tv")}${tv.online ? "" : " · uit / app niet open"}</span>
       ${tv.type !== "pi" ? `<span class="muted">· app ${esc(tv.app_version || "oude versie")}</span>` : ""}
       <span class="grow"></span>
+      ${powerBtns(tv)}
       ${tv.update && tv.online ? `<button class="play" data-act="updapp" title="Nieuwe versie van de app installeren">⟳ App bijwerken</button>` : ""}
       <button data-act="rename" title="Naam wijzigen">✎</button>
       <button data-act="settings" class="${o.settings ? "on" : ""}" title="Instellingen voor deze tv">⚙ Instellingen</button>
@@ -420,9 +430,11 @@ function tvCardHtml(tv) {
           ${live ? `<button data-c="zap_prev">▲ Vorige</button><button data-c="zap_next">▼ Volgende</button>` : ""}
           <button data-c="stop" class="stop">■ Stop</button>
           <button data-act="audio" class="${o.audio ? "on" : ""}">🔊 Geluid & ondertitels</button>
+          ${S.tvs.filter((t) => t.id !== tv.id && t.online).length ? `<button data-act="move" class="${o.move ? "on" : ""}">➜ Verder kijken op…</button>` : ""}
           <button data-act="pc" class="pconly">💻 Ook op pc</button>
         </div>
       </div></div>
+      ${o.move ? moveHtml(tv) : ""}
       ${o.audio ? audioHtml(st) : ""}`;
   } else if (!tv.online) {
     body = `<div class="idlebox muted">${tv.type === "windows" ? "Deze pc staat uit of de IPTVPi-app is niet geopend." : "Deze tv staat uit of de IPTVPi-app is niet geopend. Open de app op de tv om hem te bedienen."}</div>`;
@@ -433,6 +445,21 @@ function tvCardHtml(tv) {
       <button data-act="target">Kies als tv om op af te spelen</button></div>`;
   }
   return `<section class="tvcard ${tv.online ? "" : "offline"}" data-tv="${esc(tv.id)}">${head}${body}${o.settings ? settingsHtml(tv) : ""}</section>`;
+}
+
+function powerBtns(tv) {
+  if (!tv.can_power) return "";
+  if (tv.type === "pi") return `<button data-act="pwron" title="Tv aanzetten en naar de Pi schakelen">⏻ Aan</button><button data-act="pwroff" title="Tv uitzetten (stopt ook het afspelen)">⏻ Uit</button>`;
+  return tv.online ? `<button data-act="pwroff" title="Tv uitzetten">⏻ Uit</button>`
+                   : `<button data-act="pwron" title="${tv.wol ? "Tv aanzetten via het netwerk" : "Tv aanzetten (lukt alleen als de tv dat via het netwerk toestaat)"}">⏻ Aanzetten</button>`;
+}
+
+function moveHtml(tv) {
+  const others = S.tvs.filter((t) => t.id !== tv.id && t.online);
+  const st = tv.status || {};
+  const where = st.kind === "live" ? "dezelfde zender" : st.duration ? `vanaf ${mmss(st.position)}` : "";
+  return `<div class="panel"><h3>Verder kijken op… <span class="muted">${esc(where)}, ${esc(tv.name)} stopt dan</span></h3>
+    <div class="inline">${others.map((t) => `<button class="play" data-act="moveto" data-to="${esc(t.id)}">➜ ${esc(tvLabel(t))}</button>`).join("")}</div></div>`;
 }
 
 function audioHtml(st) {
@@ -524,6 +551,27 @@ $("#nowview").addEventListener("click", async (e) => {
       break;
     }
     case "audio": o.audio = !o.audio; renderNow(true); break;
+    case "move": o.move = !o.move; renderNow(true); break;
+    case "moveto": {
+      const to = tvById(a.dataset.to);
+      toast(`Verder kijken op ${to ? to.name : "andere tv"}…`);
+      try {
+        const r = await api("/api/tvs/move", { from: tv.id, to: [a.dataset.to] });
+        o.move = false;
+        toast(`➜ ${st.title} speelt nu verder op ${r.started.join(", ")}`, 4000);
+      } catch (err) { toast(`Lukt niet: ${err.message}`, 6000); }
+      setTimeout(pollTvs, 800);
+      break;
+    }
+    case "pwron":
+    case "pwroff": {
+      const on = a.dataset.act === "pwron";
+      if (!on && st.playing && !confirm(`${tv.name} uitzetten? Wat er speelt stopt dan.`)) break;
+      try { const r = await api("/api/tvs/power", { id: tv.id, on }); toast(r.message || "✓", 5000); }
+      catch (err) { toast(err.message, 7000); }
+      setTimeout(pollTvs, 1500);
+      break;
+    }
     case "settings": o.settings = !o.settings; renderNow(true); break;
     case "szmin": ctl(tv.id, "sub_scale", Math.round(((+st.sub_scale || 1) - 0.1) * 10) / 10); break;
     case "szplus": ctl(tv.id, "sub_scale", Math.round(((+st.sub_scale || 1) + 0.1) * 10) / 10); break;
@@ -591,7 +639,9 @@ async function start() {
   if (!who.paired) return showPair();
   if (new URLSearchParams(location.search).get("next") === "tv") { location.href = "/tv"; return; }
   document.title = `IPTVPi – ${who.name || ""}`;
-  try { S.target = localStorage.getItem("target") || (DESKTOP ? DESKTOP.id : "pi"); } catch { S.target = DESKTOP ? DESKTOP.id : "pi"; }
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("targets") || "null") || (localStorage.getItem("target") ? [localStorage.getItem("target")] : null); } catch { /* geen opslag */ }
+  S.targets = Array.isArray(saved) && saved.length && !saved.includes("all") ? saved : [DESKTOP ? DESKTOP.id : "pi"];
   if (DESKTOP) document.body.classList.add("desktop");
   $("#pair").classList.add("hidden"); $("#app").classList.remove("hidden");
   api("/api/update").then((u) => { S.update = u; S.updKey = u.message; }).catch(() => {});
