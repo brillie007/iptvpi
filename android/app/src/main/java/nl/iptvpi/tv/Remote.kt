@@ -50,7 +50,7 @@ object Remote {
             val id = Api.deviceId(ctx)
             if (!hello) {
                 val r = Api.post(srv, "/api/tv/hello",
-                    JSONObject().put("id", id).put("name", Api.deviceName(ctx)).put("model", android.os.Build.MODEL ?: ""))
+                    JSONObject().put("id", id).put("name", Api.deviceName(ctx)).put("model", android.os.Build.MODEL ?: "").put("version", Updater.currentVersion(ctx)))
                 if (r == null) { sleep(5000); continue }
                 r.optJSONObject("settings")?.let { settings = it }
                 name = r.optString("name")
@@ -90,6 +90,7 @@ object Remote {
                 player.get()?.applySettings()
             }
             "name" -> name = c.optString("value")
+            "update_app" -> activity.get()?.let { Updater.check(it, ask = false, quiet = false) }
             else -> player.get()?.control(cmd, c.opt("value"))
         }
     }

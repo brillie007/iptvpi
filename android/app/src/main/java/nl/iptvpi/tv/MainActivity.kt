@@ -135,6 +135,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        Updater.resume(this)
+        // Bij het openen kijken of er een nieuwe versie is (hooguit eens per 6 uur)
+        if (Api.server(this).isNotEmpty()) Updater.check(this, ask = true, quiet = true)
     }
 
     override fun onPause() {
