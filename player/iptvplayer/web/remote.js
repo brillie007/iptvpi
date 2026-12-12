@@ -108,6 +108,7 @@ function render(rows) {
       return `<div class="card ch" data-i="${idx}">${it.number ? `<span class="num">${it.number}</span>` : ""}
         ${it.logo ? `<img src="${esc(it.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<div class="logo"></div>`}
         <div class="info"><div>${it.fav ? '<span class="fav">★</span> ' : ""}${esc(it.name)}</div>${now}</div>
+        ${it.extra?.archive ? `<button class="arcbtn" title="Terugkijken (${it.extra.archive} ${it.extra.archive === 1 ? "dag" : "dagen"})">🕘</button>` : ""}
         <button class="pcbtn" title="Afspelen op deze pc (VLC)">💻</button></div>`;
     }
     const img = it.logo ? `style="background-image:url('${esc(it.logo).replace(/'/g, "%27")}')"` : "";
@@ -174,6 +175,58 @@ async function play(item, episode, resume = true) {
     toast(`▶ ${label} — op ${r.started.join(", ")}${r.problems.length ? ` (niet op: ${r.problems.join("; ")})` : ""}`, r.problems.length ? 6000 : 3000);
     setTimeout(pollTvs, 800);
   } catch (e) { toast(`Afspelen mislukt: ${e.message}`, 6000); }
+}
+
+/* ---------- terugkijken ---------- */
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+function dayLabel(t) {
+  const d = new Date(t * 1000), today = new Date();
+  const diff = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (diff === 0) return "Vandaag";
+  if (diff === 1) return "Gisteren";
+  return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
+}
+
+async function playArchive(item, prog, resume = true, targets = S.targets) {
+  const label = `${item.name}: ${prog.title}`;
+  toast(`Starten: ${label}`);
+  try {
+    const r = await api("/api/tvs/play", { targets, item_id: item.id, archive: prog, resume });
+    closeModal();
+    toast(`▶ ${label} — op ${r.started.join(", ")}${r.problems.length ? ` (niet op: ${r.problems.join("; ")})` : ""}`, 4000);
+    setTimeout(pollTvs, 800);
+  } catch (e) { toast(`Afspelen mislukt: ${e.message}`, 6000); }
+}
+
+async function openArchive(item, dayIdx) {
+  openModal(`<div style="flex:1;min-width:0"><h2>🕘 ${esc(item.name)}</h2><div class="muted">Gids laden…</div></div>`);
+  let data;
+  try { data = await api(`/api/archive?id=${encodeURIComponent(item.id)}`); }
+  catch (e) { openModal(`<div><h2>🕘 ${esc(item.name)}</h2><div class="err">${esc(e.message)}</div></div>`); return; }
+  const progs = data.programs || [];
+  if (!progs.length) { openModal(`<div><h2>🕘 ${esc(item.name)}</h2><p class="muted">Er zijn (nog) geen programma's om terug te kijken.</p></div>`); return; }
+  const days = [...new Set(progs.map((p) => dayLabel(p.start)))];
+  const show = (di) => {
+    const day = days[di];
+    const list = progs.filter((p) => dayLabel(p.start) === day);
+    openModal(`${item.logo ? `<img class="big chlogo" src="${esc(item.logo)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+      <div style="flex:1;min-width:0"><h2>🕘 ${esc(item.name)} terugkijken</h2>
+      <div class="muted">${data.days} ${data.days === 1 ? "dag" : "dagen"} terug te kijken</div>
+      <div class="seasons">${days.map((d, i) => `<button data-d="${i}" class="${i === di ? "on" : ""}">${esc(d)}</button>`).join("")}</div>
+      <div class="acts">Afspelen ${targetPicker()}</div>
+      <div class="arclist">${list.map((p) => `<div class="ep arc ${p.now ? "now" : ""}" data-p="${progs.indexOf(p)}">
+          <span class="n">${hhmm(p.start)}</span>
+          <span class="arct"><b>${esc(p.title)}</b>${p.descr ? `<small>${esc(p.descr)}</small>` : ""}</span>
+          <span class="d">${p.now ? '<span class="badge live">nu</span>' : p.resume > 60 ? `verder op ${mmss(p.resume)}` : `${Math.round((p.stop - p.start) / 60)} min`}</span>
+          <span class="epplay">${p.now ? "⟲" : "▶"}</span></div>`).join("")}</div></div>`);
+    $("#mbox").querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => show(+b.dataset.d)));
+    $("#mbox").querySelectorAll("[data-p]").forEach((r) => r.addEventListener("click", () => {
+      const p = progs[+r.dataset.p];
+      playArchive(item, p, !p.now);
+    }));
+    const last = $("#mbox .arclist .ep:last-child"); if (last && di === days.length - 1) last.scrollIntoView({ block: "nearest" });
+  };
+  show(dayIdx ?? days.length - 1);
 }
 
 const targetPicker = () => `<div class="tpick"><span>op</span><div class="tchips"></div></div>`;
@@ -278,6 +331,7 @@ $("#grid").addEventListener("click", (e) => {
   const c = e.target.closest(".card"); if (!c) return;
   const it = S.items[+c.dataset.i]; if (!it) return;
   if (e.target.closest(".pcbtn")) { pcPlay(it); return; }
+  if (e.target.closest(".arcbtn")) { openArchive(it); return; }
   if (it.kind === "live" || it.extra?.playable) play(it);
   else if (it.kind === "series") openSeries(it);
   else openMovie(it);
@@ -407,7 +461,7 @@ function tvCardHtml(tv) {
   const o = OPEN[tv.id] || {};
   const head = `<div class="tvhead"><span class="dot ${tv.online ? (st.playing ? "" : "idle") : "off"}"></span>
       <b class="tvname">${esc(tvLabel(tv))}</b><span class="muted">${tv.type === "pi" ? "Raspberry Pi" : tv.type === "windows" ? "Windows-pc" : esc(tv.model || "Android-tv")}${tv.online ? "" : " · uit / app niet open"}</span>
-      ${tv.type !== "pi" ? `<span class="muted">· app ${esc(tv.app_version || "oude versie")}</span>` : ""}
+      ${tv.type !== "pi" ? `<span class="muted">· app ${esc(tv.app_version || "oude versie")}${tv.ip ? ` · ${esc(tv.ip)}` : ""}</span>` : ""}
       <span class="grow"></span>
       ${powerBtns(tv)}
       ${tv.update && tv.online ? `<button class="play" data-act="updapp" title="Nieuwe versie van de app installeren">⟳ App bijwerken</button>` : ""}
@@ -419,7 +473,7 @@ function tvCardHtml(tv) {
     const live = st.kind === "live";
     const art = st.logo ? `style="background-image:url('${esc(st.logo).replace(/'/g, "%27")}')"` : "";
     body = `<div class="npcard"><div class="art ${live ? "live" : ""}" ${art}>${st.logo ? "" : live ? "📺" : "🎬"}</div>
-      <div class="body"><div class="muted">${live ? "Live tv" : st.kind === "series" ? "Serie" : "Film"}</div>
+      <div class="body"><div class="muted">${live ? "Live tv" : st.kind === "series" ? "Serie" : st.kind === "archive" ? "🕘 Terugkijken" : "Film"}</div>
         <h2>${esc(st.title)}</h2>
         <div class="np-epg"></div>
         ${live ? `<div class="muted np-buf"></div>` : `<div class="prog" data-act="seekbar"><div></div></div><div class="times"><span class="np-pos"></span><span class="np-dur"></span></div>`}
@@ -428,6 +482,7 @@ function tvCardHtml(tv) {
           <button class="big np-pause" data-act="pause">⏸ Pauze</button>
           ${live ? "" : `<button data-c="seek_fwd">30 s ⟳</button>`}
           ${live ? `<button data-c="zap_prev">▲ Vorige</button><button data-c="zap_next">▼ Volgende</button>` : ""}
+          ${live && st.archive_days ? `<button data-act="restart" title="Het programma dat nu loopt vanaf het begin">⟲ Begin opnieuw</button><button data-act="archive">🕘 Terugkijken</button>` : ""}
           <button data-c="stop" class="stop">■ Stop</button>
           <button data-act="audio" class="${o.audio ? "on" : ""}">🔊 Geluid & ondertitels</button>
           ${S.tvs.filter((t) => t.id !== tv.id && t.online).length ? `<button data-act="move" class="${o.move ? "on" : ""}">➜ Verder kijken op…</button>` : ""}
@@ -554,6 +609,16 @@ $("#nowview").addEventListener("click", async (e) => {
     }
     case "audio": o.audio = !o.audio; renderNow(true); break;
     case "move": o.move = !o.move; renderNow(true); break;
+    case "archive": openArchive({ id: st.item_id, name: (st.title || "").split(" - ")[0], logo: st.logo }); break;
+    case "restart": {
+      try {
+        const d = await api(`/api/archive?id=${encodeURIComponent(st.item_id)}`);
+        const now = (d.programs || []).find((p) => p.now) || (d.programs || []).slice(-1)[0];
+        if (!now) { toast("Dit programma is niet terug te kijken"); break; }
+        playArchive({ id: st.item_id, name: (st.title || "").split(" - ")[0] }, now, false, [tv.id]);
+      } catch (err) { toast(err.message, 5000); }
+      break;
+    }
     case "moveto": {
       const to = tvById(a.dataset.to);
       toast(`Verder kijken op ${to ? to.name : "andere tv"}…`);
