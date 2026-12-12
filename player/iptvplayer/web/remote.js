@@ -385,7 +385,7 @@ const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
 
 function renderNow(force) {
-  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
+  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
     (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
   const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
     ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
@@ -450,8 +450,9 @@ function tvCardHtml(tv) {
 function powerBtns(tv) {
   if (!tv.can_power) return "";
   if (tv.type === "pi") return `<button data-act="pwron" title="Tv aanzetten en naar de Pi schakelen">⏻ Aan</button><button data-act="pwroff" title="Tv uitzetten (stopt ook het afspelen)">⏻ Uit</button>`;
-  return tv.online ? `<button data-act="pwroff" title="Tv uitzetten">⏻ Uit</button>`
-                   : `<button data-act="pwron" title="${tv.wol ? "Tv aanzetten via het netwerk" : "Tv aanzetten (lukt alleen als de tv dat via het netwerk toestaat)"}">⏻ Aanzetten</button>`;
+  // Android: altijd beide knoppen; in stand-by blijft de app vaak nog verbonden
+  return `${tv.standby ? '<span class="badge">stand-by</span>' : ""}<button data-act="pwron" title="${tv.wol ? "Tv aanzetten (ook via Wake-on-LAN)" : "Tv aanzetten"}">⏻ Aan</button>` +
+    (tv.online && !tv.standby ? `<button data-act="pwroff" title="Tv uitzetten (stand-by)">⏻ Uit</button>` : "");
 }
 
 function moveHtml(tv) {
