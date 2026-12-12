@@ -216,6 +216,9 @@ class Player:
             raise ValueError("Onbekend item")
         src = catalog.get_source(item["source_id"])
         stream = src.resolve(item, episode)
+        if episode and episode.get("archive"):
+            # terugkijken: zender-opname gedraagt zich als een film (spoelen, verder kijken)
+            item = dict(item, kind="archive")
         title = item["name"] + (f" - {episode.get('name')}" if episode else "")
         progress_key = self._progress_key(item, episode)
         start = catalog.get_progress(progress_key) if resume and item["kind"] != "live" else 0

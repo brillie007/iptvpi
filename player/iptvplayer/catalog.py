@@ -16,7 +16,7 @@ _sync_lock = threading.Lock()
 status = {"running": False, "message": "", "last": 0, "errors": {}}
 
 
-SOURCE_SCHEMA = 2  # ophogen als bronnen anders gaan laden: dan wordt alles één keer opnieuw opgehaald
+SOURCE_SCHEMA = 3  # ophogen als bronnen anders gaan laden: dan wordt alles één keer opnieuw opgehaald
 
 
 def _signature(cfg: dict) -> str:
@@ -338,6 +338,28 @@ def item_epg(item_id: str):
         except Exception:  # noqa: BLE001
             rows = []
     return rows
+
+
+def archive(item_id: str):
+    """Terug te kijken programma's van een zender."""
+    it = get_item(item_id)
+    if not it or it["kind"] != "live":
+        raise ValueError("Onbekende zender")
+    days = int((it.get("extra") or {}).get("archive") or 0)
+    if not days:
+        return {"days": 0, "programs": []}
+    progs = get_source(it["source_id"]).archive_epg(it) or []
+    for p in progs:
+        p["resume"] = get_progress(f"{it['id']}#arc{p['start']}")
+    return {"days": days, "programs": progs, "channel": it["name"], "logo": it.get("logo")}
+
+
+def archive_episode(prog: dict) -> dict:
+    """Een programma uit de gids als 'aflevering' om af te spelen (spoelen, verder kijken)."""
+    lt = time.localtime(int(prog["start"]))
+    when = f"{('ma', 'di', 'wo', 'do', 'vr', 'za', 'zo')[lt.tm_wday]} {lt.tm_mday}-{lt.tm_mon} {lt.tm_hour:02d}:{lt.tm_min:02d}"
+    return {"id": f"arc{int(prog['start'])}", "name": f"{prog.get('title') or 'Programma'} ({when})",
+            "archive": {"start": int(prog["start"]), "stop": int(prog["stop"]), "start_str": prog["start_str"]}}
 
 
 def series_info(item_id: str):
