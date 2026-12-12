@@ -30,17 +30,32 @@ object Api {
         return s
     }
 
-    private fun open(server: String, path: String): HttpURLConnection {
+    /** Vaste id van deze tv (blijft gelijk zolang de app geïnstalleerd is). */
+    fun deviceId(ctx: Context): String {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+            p.edit().putString("device_id", it).apply()
+        }
+    }
+
+    /** Naam die de tv zelf heeft (Instellingen → Apparaatvoorkeuren → Over → Apparaatnaam). */
+    fun deviceName(ctx: Context): String = try {
+        android.provider.Settings.Global.getString(ctx.contentResolver, "device_name")
+    } catch (e: Exception) {
+        null
+    } ?: android.os.Build.MODEL ?: "Android-tv"
+
+    private fun open(server: String, path: String, readTimeout: Int = 20000): HttpURLConnection {
         val c = URL(server + path).openConnection() as HttpURLConnection
         c.connectTimeout = 8000
-        c.readTimeout = 20000
+        c.readTimeout = readTimeout
         CookieManager.getInstance().getCookie(server)?.let { c.setRequestProperty("Cookie", it) }
         c.setRequestProperty("X-IPTV-Remote", "1")
         return c
     }
 
-    fun get(server: String, path: String): JSONObject? = try {
-        val c = open(server, path)
+    fun get(server: String, path: String, readTimeout: Int = 20000): JSONObject? = try {
+        val c = open(server, path, readTimeout)
         if (c.responseCode in 200..299) JSONObject(c.inputStream.bufferedReader().readText()) else null
     } catch (e: Exception) {
         null

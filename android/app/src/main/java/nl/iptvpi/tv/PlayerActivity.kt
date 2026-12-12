@@ -18,13 +18,17 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 
 /** Speelt een stream af met de videospeler van de tv (Media3/ExoPlayer). */
 @OptIn(UnstableApi::class)
@@ -37,6 +41,8 @@ class PlayerActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var retried = false
     private var zapping = false
+    private var subScale = 1.0f
+    private var volumeBeforeMute = 1.0f
 
     private val hideOsd = Runnable { osd.animate().alpha(0f).setDuration(400).start() }
     private val saveTick = object : Runnable {
@@ -45,12 +51,19 @@ class PlayerActivity : Activity() {
             main.postDelayed(this, 30_000)
         }
     }
+    private val statusTick = object : Runnable {
+        override fun run() {
+            reportStatus()
+            main.postDelayed(this, 2_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         server = intent.getStringExtra("server") ?: ""
         stream = JSONObject(intent.getStringExtra("stream") ?: "{}")
+        Remote.player = WeakReference(this)
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
@@ -72,7 +85,7 @@ class PlayerActivity : Activity() {
         setContentView(root)
 
         startStream(stream, firstStart = true)
-        loadLanguagePrefs()
+        main.postDelayed(statusTick, 1_000)
     }
 
     private fun isLive() = stream.optString("kind") == "live"
@@ -80,8 +93,9 @@ class PlayerActivity : Activity() {
     private fun buildPlayer(st: JSONObject): ExoPlayer {
         val headers = HashMap<String, String>()
         st.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.optString(k) } }
+        val ua = st.optString("user_agent").takeIf { it.isNotEmpty() && it != "null" } ?: "IPTVPi/1.0 (Android TV)"
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(st.optString("user_agent").ifEmpty { "IPTVPi/1.0 (Android TV)" })
+            .setUserAgent(ua)
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
@@ -111,15 +125,14 @@ class PlayerActivity : Activity() {
     }
 
     private fun startStream(st: JSONObject, firstStart: Boolean) {
+        saveProgress()
         stream = st
         retried = false
-        // Nieuwe speler bij elke stream: andere headers/user-agent per bron
-        val prefs = player?.trackSelectionParameters
         player?.release()
         val p = buildPlayer(st)
-        if (prefs != null) p.trackSelectionParameters = prefs
         player = p
         view.player = p
+        applySettings()
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (!retried) {
@@ -149,6 +162,12 @@ class PlayerActivity : Activity() {
         if (!firstStart) view.hideController()
     }
 
+    /** Opdracht vanaf de pc/telefoon: iets anders afspelen. */
+    fun playRemote(st: JSONObject) {
+        startStream(st, firstStart = false)
+        reportStatus()
+    }
+
     private fun showOsd(text: String, ms: Long = 3000) {
         osd.text = text
         osd.alpha = 1f
@@ -156,23 +175,147 @@ class PlayerActivity : Activity() {
         main.postDelayed(hideOsd, ms)
     }
 
-    /** Ondertitel- en audiotaal uit de instellingen van de Pi. */
-    private fun loadLanguagePrefs() {
-        Thread {
-            val cfg = Api.get(server, "/api/remote/settings") ?: return@Thread
-            val subs = cfg.optJSONArray("subtitle_languages")
-            val auds = cfg.optJSONArray("audio_languages")
-            val subsOn = cfg.optBoolean("subtitles_enabled", true)
-            main.post {
-                val p = player ?: return@post
-                val b = p.trackSelectionParameters.buildUpon()
-                if (subs != null && subs.length() > 0) b.setPreferredTextLanguages(*Array(subs.length()) { subs.optString(it) })
-                if (auds != null && auds.length() > 0) b.setPreferredAudioLanguages(*Array(auds.length()) { auds.optString(it) })
-                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subsOn)
-                p.trackSelectionParameters = b.build()
-            }
-        }.start()
+    // ---------------- instellingen per tv ----------------
+
+    private fun strings(a: JSONArray?): Array<String> =
+        if (a == null) emptyArray() else Array(a.length()) { a.optString(it) }
+
+    /** Ondertitels/taal/kleur/grootte zoals ingesteld voor deze tv in de webinterface. */
+    fun applySettings() {
+        val p = player ?: return
+        val s = Remote.settings
+        val b = p.trackSelectionParameters.buildUpon()
+        val subs = strings(s.optJSONArray("subtitle_languages"))
+        val auds = strings(s.optJSONArray("audio_languages"))
+        if (subs.isNotEmpty()) b.setPreferredTextLanguages(*subs)
+        if (auds.isNotEmpty()) b.setPreferredAudioLanguages(*auds)
+        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !s.optBoolean("subtitles_enabled", true))
+        p.trackSelectionParameters = b.build()
+        applySubtitleStyle()
     }
+
+    private fun applySubtitleStyle() {
+        val sv = view.subtitleView ?: return
+        val s = Remote.settings
+        val color = if (s.optString("subtitle_color") == "geel") Color.YELLOW else Color.WHITE
+        sv.setApplyEmbeddedStyles(false)
+        sv.setApplyEmbeddedFontSizes(false)
+        sv.setStyle(CaptionStyleCompat(color, Color.TRANSPARENT, Color.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null))
+        val size = s.optDouble("subtitle_size", 46.0).toFloat()
+        sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * (size / 46f) * subScale)
+    }
+
+    // ---------------- bediening op afstand ----------------
+
+    private fun num(v: Any?): Double? = when (v) {
+        is Number -> v.toDouble()
+        is String -> v.toDoubleOrNull()
+        else -> null
+    }
+
+    fun control(action: String, value: Any?) {
+        val p = player ?: return
+        when (action) {
+            "pause" -> togglePause()
+            "set_pause" -> { p.playWhenReady = !(value == true || value == "true"); showPauseOsd() }
+            "stop" -> { saveProgress(); finish() }
+            "seek" -> num(value)?.let { if (!isLive()) p.seekTo((it * 1000).toLong()) }
+            "seek_fwd" -> if (!isLive()) p.seekTo(p.currentPosition + 30_000L)
+            "seek_back" -> if (!isLive()) p.seekTo(maxOf(0L, p.currentPosition - 10_000L))
+            "zap_next" -> if (isLive()) zap(1)
+            "zap_prev" -> if (isLive()) zap(-1)
+            "volume" -> num(value)?.let { setVolume((it / 100.0).toFloat()) }
+            "vol_up" -> setVolume(p.volume + 0.05f)
+            "vol_down" -> setVolume(p.volume - 0.05f)
+            "mute" -> if (p.volume > 0f) { volumeBeforeMute = p.volume; setVolume(0f) } else setVolume(volumeBeforeMute)
+            "sub" -> selectTrack(C.TRACK_TYPE_TEXT, value)
+            "audio" -> selectTrack(C.TRACK_TYPE_AUDIO, value)
+            "sub_scale" -> num(value)?.let { subScale = it.toFloat().coerceIn(0.3f, 3f); applySubtitleStyle(); showOsd("Ondertitelgrootte ${"%.1f".format(subScale)}x", 1500) }
+        }
+        main.postDelayed({ reportStatus() }, 300)
+    }
+
+    private fun setVolume(v: Float) {
+        val p = player ?: return
+        p.volume = v.coerceIn(0f, 1f)
+        showOsd("Volume ${(p.volume * 100).toInt()}%", 1500)
+    }
+
+    private fun togglePause() {
+        val p = player ?: return
+        p.playWhenReady = !p.playWhenReady
+        showPauseOsd()
+    }
+
+    private fun showPauseOsd() {
+        val p = player ?: return
+        showOsd(if (p.playWhenReady) "▶ Verder" else "⏸ Gepauzeerd", 1500)
+        if (!p.playWhenReady) view.showController()
+    }
+
+    /** Spoor-id's zijn "groep:spoor" (zoals gemeld in de status). Leeg = ondertitels uit. */
+    private fun selectTrack(type: Int, value: Any?) {
+        val p = player ?: return
+        val b = p.trackSelectionParameters.buildUpon()
+        val id = value?.toString()?.takeIf { it.isNotEmpty() && it != "null" }
+        if (id == null) {
+            if (type == C.TRACK_TYPE_TEXT) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            p.trackSelectionParameters = b.build()
+            return
+        }
+        val parts = id.split(":")
+        val gi = parts.getOrNull(0)?.toIntOrNull() ?: return
+        val ti = parts.getOrNull(1)?.toIntOrNull() ?: return
+        val group = p.currentTracks.groups.getOrNull(gi) ?: return
+        if (group.type != type || ti >= group.length) return
+        b.setTrackTypeDisabled(type, false)
+        b.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, ti))
+        p.trackSelectionParameters = b.build()
+    }
+
+    private fun tracksJson(p: ExoPlayer): JSONArray {
+        val out = JSONArray()
+        p.currentTracks.groups.forEachIndexed { gi, g ->
+            val kind = when (g.type) {
+                C.TRACK_TYPE_TEXT -> "sub"
+                C.TRACK_TYPE_AUDIO -> "audio"
+                else -> return@forEachIndexed
+            }
+            for (ti in 0 until g.length) {
+                if (!g.isTrackSupported(ti)) continue
+                val f = g.getTrackFormat(ti)
+                out.put(JSONObject()
+                    .put("id", "$gi:$ti")
+                    .put("type", kind)
+                    .put("lang", f.language ?: JSONObject.NULL)
+                    .put("title", f.label ?: JSONObject.NULL)
+                    .put("selected", g.isTrackSelected(ti)))
+            }
+        }
+        return out
+    }
+
+    private fun reportStatus() {
+        val p = player ?: return
+        val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }?.div(1000.0)
+        Remote.report(JSONObject()
+            .put("playing", true)
+            .put("title", stream.optString("title"))
+            .put("kind", stream.optString("kind"))
+            .put("item_id", stream.optString("item_id"))
+            .put("episode", stream.opt("episode") ?: JSONObject.NULL)
+            .put("logo", stream.opt("logo") ?: JSONObject.NULL)
+            .put("position", p.currentPosition / 1000.0)
+            .put("duration", if (isLive() || dur == null) JSONObject.NULL else dur)
+            .put("paused", !p.playWhenReady)
+            .put("buffering", p.playbackState == Player.STATE_BUFFERING)
+            .put("volume", (p.volume * 100).toInt())
+            .put("sub_scale", subScale.toDouble())
+            .put("tracks", tracksJson(p)))
+    }
+
+    // ---------------- zappen en voortgang ----------------
 
     /** Volgende of vorige zender (zelfde volgorde als op de Pi). */
     private fun zap(step: Int) {
@@ -196,7 +339,7 @@ class PlayerActivity : Activity() {
         val p = player ?: return
         if (isLive()) return
         val pos = p.currentPosition / 1000.0
-        val dur = p.duration.takeIf { it > 0 }?.div(1000.0) ?: return
+        val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }?.div(1000.0) ?: return
         val body = JSONObject()
             .put("item_id", stream.optString("item_id"))
             .put("episode", stream.opt("episode") ?: JSONObject.NULL)
@@ -216,8 +359,7 @@ class PlayerActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (isLive() && !controllerOpen) { zap(-1); return true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!controllerOpen) {
                     // OK = pauze/verder, net als op de Pi
-                    p.playWhenReady = !p.playWhenReady
-                    showOsd(if (p.playWhenReady) "▶ Verder" else "⏸ Gepauzeerd", 1500)
+                    togglePause()
                     view.showController()
                     return true
                 }
@@ -234,6 +376,8 @@ class PlayerActivity : Activity() {
         main.removeCallbacksAndMessages(null)
         player?.release()
         player = null
+        if (Remote.player.get() === this) Remote.player = WeakReference(null)
+        Remote.report(JSONObject().put("playing", false))
         super.onStop()
         finish()
     }

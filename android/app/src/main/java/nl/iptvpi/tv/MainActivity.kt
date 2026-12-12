@@ -58,6 +58,13 @@ class MainActivity : Activity() {
         setContentView(web)
 
         if (Api.server(this).isEmpty()) askServer(first = true) else load()
+        // Bedienbaar vanaf pc/telefoon zolang de app open is
+        Remote.start(this)
+    }
+
+    override fun onDestroy() {
+        Remote.stop()
+        super.onDestroy()
     }
 
     private fun load() {
