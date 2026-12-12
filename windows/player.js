@@ -19,6 +19,26 @@ const LANG_ALIASES = {
 };
 const langs = (codes) => [...new Set((codes || []).flatMap((c) => LANG_ALIASES[String(c).toLowerCase()] || [String(c).toLowerCase()]))].join(",");
 
+/** Begrijpelijke uitleg bij een mislukte stream (uit de mpv-log). */
+function explain(log, fileError) {
+  const lines = String(log || "").split(/\r?\n/);
+  const http = lines.map((l) => l.match(/HTTP error (\d{3})|Server returned (\d{3})|(\d{3}) (?:Forbidden|Unauthorized|Not Found)/i)).find(Boolean);
+  const code = http ? +(http[1] || http[2] || http[3]) : null;
+  const why = {
+    401: "de provider weigert de stream (inloggegevens niet geaccepteerd)",
+    403: "de provider weigert de stream: vaak zijn alle verbindingen van je abonnement al in gebruik, of is dit apparaat geblokkeerd",
+    404: "deze stream bestaat niet (meer) bij de provider",
+    429: "te veel verbindingen tegelijk bij de provider",
+    458: "te veel verbindingen tegelijk: alle streams van je abonnement zijn in gebruik",
+    509: "te veel verbindingen tegelijk: alle streams van je abonnement zijn in gebruik",
+  };
+  if (code) return `Fout ${code}: ${why[code] || (code >= 500 ? "storing bij de provider" : "de provider weigert de stream")}.`;
+  const err = lines.filter((l) => /\[(e|f)\]|error|failed|refused|timed out|could not/i.test(l) && !/sub|font|ass|lua|vulkan|d3d11|hwdec|vaapi|cuda/i.test(l))
+    .map((l) => l.replace(/^\s*\[[^\]]*\]\s*(\[[^\]]*\]\s*)?/, "").trim()).filter(Boolean);
+  if (err.length) return err.slice(-3).join("\n");
+  return fileError ? `mpv meldt: ${fileError}` : "";
+}
+
 const OBSERVE = ["pause", "time-pos", "duration", "volume", "track-list", "sub-scale", "sub-delay", "paused-for-cache", "mute"];
 
 /** mpv-argumenten voor een stream + de instellingen van deze pc. */
@@ -41,6 +61,7 @@ function buildArgs(stream, settings, ipcPath) {
   a.push("--", stream.url);
   return a;
 }
+const LOG_FILE = path.join(os.tmpdir(), "iptvpi-mpv.log");
 
 class Player extends EventEmitter {
   constructor(mpvPath) {
@@ -69,8 +90,14 @@ class Player extends EventEmitter {
     this.stream = stream;
     this.props = {};
     const ipc = this.ipcPath();
-    const proc = spawn(this.mpvPath, buildArgs(stream, settings, ipc), { stdio: "ignore", windowsHide: false });
+    try { require("fs").unlinkSync(LOG_FILE); } catch { /* geen oude log */ }
+    const args = buildArgs(stream, settings, ipc);
+    args.splice(1, 0, `--log-file=${LOG_FILE}`);
+    const proc = spawn(this.mpvPath, args, { stdio: "ignore", windowsHide: false });
     this.proc = proc;
+    this.started = Date.now();
+    this.fileError = null;
+    this.gotVideo = false;
     proc.on("error", (e) => { this.emit("error", `mpv kon niet starten: ${e.message}`); this._ended(proc); });
     proc.on("exit", () => this._ended(proc));
     await this._connect(ipc, proc);
@@ -80,6 +107,13 @@ class Player extends EventEmitter {
   _ended(proc) {
     if (this.proc !== proc) return;
     const last = { stream: this.stream, position: this.props["time-pos"], duration: this.props.duration };
+    // Meteen weer dicht, of mpv meldt een fout: uitleg uit de log halen
+    if (this.fileError || (!this.gotVideo && Date.now() - this.started < 20000)) {
+      let log = "";
+      try { log = require("fs").readFileSync(LOG_FILE, "utf8"); } catch { /* geen log */ }
+      const why = explain(log, this.fileError);
+      if (why || this.fileError) last.error = why || "De stream kon niet worden geopend.";
+    }
     this.proc = null;
     if (this.sock) { this.sock.destroy(); this.sock = null; }
     for (const p of this.pending.values()) p.reject(new Error("mpv gestopt"));
@@ -120,6 +154,9 @@ class Player extends EventEmitter {
         if (msg.error && msg.error !== "success") p.reject(new Error(msg.error)); else p.resolve(msg.data);
       } else if (msg.event === "property-change") {
         this.props[msg.name] = msg.data;
+        if (msg.name === "time-pos" && msg.data > 0) this.gotVideo = true;
+      } else if (msg.event === "end-file" && msg.reason === "error") {
+        this.fileError = msg.file_error || "laden mislukt";
       } else if (msg.event === "client-message" && Array.isArray(msg.args)) {
         if (msg.args[0] === "zap") this.emit("zap", msg.args[1] === "prev" ? -1 : 1);
       }
@@ -214,4 +251,4 @@ class Player extends EventEmitter {
   }
 }
 
-module.exports = { Player, buildArgs, langs };
+module.exports = { Player, buildArgs, langs, explain };

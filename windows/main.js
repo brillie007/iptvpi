@@ -145,11 +145,21 @@ function saveProgress(info) {
 
 function report() {
   if (!cfg.server || !helloDone) return;
-  api("/api/tv/status", { id: cfg.id, status: player.status() }).catch(() => {});
+  const st = player.status();
+  if (!st.playing && lastError) st.error = lastError;
+  api("/api/tv/status", { id: cfg.id, status: st }).catch(() => {});
+  if (!st.playing) lastError = null;
 }
 
+let lastError = null;
+player.on("started", () => { lastError = null; });
 player.on("ended", (info) => {
   saveProgress(info);
+  if (info.error) {
+    lastError = info.error;
+    const title = (info.stream && info.stream.title) || "deze stream";
+    dialog.showMessageBox(win, { type: "warning", title: "Afspelen mislukt", message: `${title} kon niet worden afgespeeld.`, detail: info.error });
+  }
   report();
   if (updateReady) promptUpdate();
 });
