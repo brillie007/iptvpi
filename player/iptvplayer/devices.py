@@ -10,7 +10,7 @@ import subprocess
 import threading
 import time
 
-from . import catalog, config
+from . import atvremote, catalog, config
 from .portal import VERSION as PI_VERSION
 
 PI = "pi"
@@ -158,6 +158,7 @@ def list_tvs():
                     "standby": bool(online and rt.get("screen_off")),
                     "can_power": tv.get("type", "android") in ("pi", "android") if tv_id != PI else True,
                     "wol": bool(tv.get("mac")),
+                    "atv_paired": bool(tv.get("atv_paired")),
                     "model": tv.get("model"), "online": online, "status": status,
                     "app_version": PI_VERSION if tv_id == PI else tv.get("app_version"),
                     "update": tv_id != PI and _older(tv.get("app_version"), PI_VERSION),
@@ -360,6 +361,25 @@ def power(tv_id, on):
         return {"ok": True, "message": f"{tv['name']} gaat {'aan' if on else 'uit'}"}
     if kind == "windows":
         raise ValueError("Een pc kan ik niet op afstand aan- of uitzetten")
+    if tv.get("atv_paired") and tv.get("ip"):
+        # Via het Android TV Remote-protocol (zoals de Google TV-app): betrouwbaar aan/uit + IPTVPi starten
+        err = None
+        deadline = time.time() + (25 if on else 8)
+        while time.time() < deadline:
+            if on and tv.get("mac"):
+                _wol(tv["mac"], tv.get("ip"))
+            try:
+                atvremote.power(tv["ip"], on)
+                with _lock:
+                    _rt(tv_id)["screen_off"] = not on
+                return {"ok": True, "message": f"{tv['name']} gaat {'aan en start IPTVPi' if on else 'uit'}"}
+            except (OSError, ValueError) as e:
+                err = e
+                time.sleep(2)
+        if not on:
+            _send(tv_id, {"cmd": "power_off"})   # terugvallen op de app
+            return {"ok": True, "message": f"{tv['name']} gaat uit (via de app)"}
+        raise ValueError(f"{tv['name']} reageert niet ({err}). Staat Wake on Wireless aan en is de tv in stand-by (niet van de stroom)?")
     if on:
         if tv.get("mac"):
             _wol(tv["mac"], tv.get("ip"))
@@ -372,6 +392,24 @@ def power(tv_id, on):
     with _lock:
         _rt(tv_id)["screen_off"] = True
     return {"ok": True, "message": f"{tv['name']} gaat uit"}
+
+
+def atv_pair(tv_id, step, code=None):
+    """Eenmalig koppelen met het Android TV Remote-protocol (code verschijnt op de tv)."""
+    state = config.load_state()
+    tv = _tvs(state).get(tv_id)
+    if not tv or tv.get("type") != "android":
+        raise ValueError("Alleen voor Android-tv's")
+    if not tv.get("ip"):
+        raise ValueError("Het adres van de tv is nog onbekend; open IPTVPi even op de tv")
+    if step == "start":
+        atvremote.pair_start(tv_id, tv["ip"])
+        return {"ok": True, "message": "Er staat nu een code op de tv"}
+    atvremote.pair_finish(tv_id, code)
+    state = config.load_state()
+    _tvs(state)[tv_id]["atv_paired"] = True
+    config.save_state(state)
+    return {"ok": True, "message": f"{tv['name']} is gekoppeld: aan/uit werkt nu via het netwerk"}
 
 
 def set_settings(tv_id, values):

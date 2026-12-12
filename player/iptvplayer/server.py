@@ -212,6 +212,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(devices.move(str(b.get("from", "")), b.get("to") or []))
                 if path == "/api/tvs/power":
                     return self._json(devices.power(str(b.get("id", "")), bool(b.get("on"))))
+                if path == "/api/tvs/atv_pair":
+                    return self._json(devices.atv_pair(str(b.get("id", "")), str(b.get("step", "")), b.get("code")))
                 if path == "/api/tvs/forget":
                     return self._json(devices.forget(str(b.get("id", ""))))
                 if path == "/api/player/set":
