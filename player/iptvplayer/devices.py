@@ -4,6 +4,9 @@ De Android-app meldt zich aan, vraagt met een lang-wachtend verzoek om opdrachte
 (afspelen, pauze, volume, ondertitels, ...) en meldt elke paar seconden wat hij speelt.
 De pc/telefoon-bediening ziet zo per tv wat er speelt en kan elke tv apart bedienen.
 """
+import os
+import socket
+import subprocess
 import threading
 import time
 
@@ -41,7 +44,20 @@ def settings_for(tv_id):
 
 # ---------------- Android-app ----------------
 
-def hello(tv_id, name="", model="", version="", kind="android"):
+def _arp_mac(ip):
+    """MAC-adres van een apparaat in het netwerk (uit de ARP-tabel van de Pi), voor Wake-on-LAN."""
+    try:
+        with open("/proc/net/arp") as f:
+            for line in f.read().splitlines()[1:]:
+                parts = line.split()
+                if len(parts) >= 4 and parts[0] == ip and parts[3] != "00:00:00:00:00:00":
+                    return parts[3].lower()
+    except OSError:
+        pass
+    return None
+
+
+def hello(tv_id, name="", model="", version="", kind="android", ip=None):
     """Aanmelden van een Android-tv; geeft zijn naam en instellingen terug."""
     tv_id = str(tv_id)[:64]
     if not tv_id or tv_id == PI:
@@ -58,8 +74,18 @@ def hello(tv_id, name="", model="", version="", kind="android"):
         tvs[tv_id] = {"name": nm, "type": kind if kind in ("android", "windows") else "android", "model": model[:60]}
         config.save_state(state)
     version = str(version or "")[:20]
+    changed = False
     if version and tvs[tv_id].get("app_version") != version:
         tvs[tv_id]["app_version"] = version
+        changed = True
+    if ip and not ip.startswith("127."):
+        mac = _arp_mac(ip)
+        if tvs[tv_id].get("ip") != ip or (mac and tvs[tv_id].get("mac") != mac):
+            tvs[tv_id]["ip"] = ip
+            if mac:
+                tvs[tv_id]["mac"] = mac
+            changed = True
+    if changed:
         config.save_state(state)
     with _lock:
         _rt(tv_id)["seen"] = time.time()
@@ -127,6 +153,8 @@ def list_tvs():
             if status.get("playing") and status.get("kind") == "live" and status.get("item_id"):
                 status["epg"] = catalog.item_epg(status["item_id"])[:2]
         out.append({"id": tv_id, "name": tv.get("name") or tv_id, "type": tv.get("type", "android"),
+                    "can_power": tv.get("type", "android") in ("pi", "android") if tv_id != PI else True,
+                    "wol": bool(tv.get("mac")),
                     "model": tv.get("model"), "online": online, "status": status,
                     "app_version": PI_VERSION if tv_id == PI else tv.get("app_version"),
                     "update": tv_id != PI and _older(tv.get("app_version"), PI_VERSION),
@@ -187,6 +215,7 @@ def play(targets, item_id, episode=None, resume=True):
             problems.append(f"{tv['name']} staat uit of de IPTVPi-app is niet open")
             continue
         if tv_id == PI:
+            threading.Thread(target=_cec_wake, daemon=True).start()   # tv aan en naar de Pi schakelen
             player.play(item_id, episode, resume)
         else:
             if info is None:
@@ -225,6 +254,117 @@ def control(tv_id, action, value=None):
         raise ValueError("Onbekende tv")
     _send(tv_id, {"cmd": action, "value": value})
     return {"ok": True}
+
+
+# ---------------- verder kijken op een andere tv ----------------
+
+def move(src, targets):
+    """Wat er op 'src' speelt, verder laten spelen op 'targets' (vanaf hetzelfde punt) en src stoppen."""
+    tvs = {t["id"]: t for t in list_tvs()}
+    tv = tvs.get(src)
+    st = (tv or {}).get("status") or {}
+    if not st.get("playing") or not st.get("item_id"):
+        raise ValueError("Er speelt niets op die tv")
+    targets = [t for t in (targets or []) if t != src]
+    if not targets:
+        raise ValueError("Kies een andere tv")
+    item, ep = st["item_id"], st.get("episode")
+    if st.get("kind") != "live" and st.get("position") and st.get("duration"):
+        key = f"{item}#{ep['id']}" if isinstance(ep, dict) and ep.get("id") else item
+        catalog.save_progress(key, float(st["position"]), float(st["duration"]))
+    try:
+        control(src, "stop")      # eerst stoppen: scheelt een verbinding bij de provider
+    except ValueError:
+        pass
+    time.sleep(0.6)
+    res = play(targets, item, ep, True)
+    res["from"] = tv["name"]
+    return res
+
+
+# ---------------- aan- en uitzetten ----------------
+
+def _cec(*args):
+    """cec-ctl naar de tv (logisch adres 0) op elke HDMI-poort; True als het ergens lukte."""
+    ok = False
+    for dev in ("/dev/cec0", "/dev/cec1"):
+        if not os.path.exists(dev):
+            continue
+        try:
+            r = subprocess.run(["cec-ctl", "-d", dev, "--to", "0", *args], capture_output=True, text=True, timeout=8)
+            if r.returncode != 0 or "No logical address" in (r.stdout + r.stderr):
+                # nog niet aangemeld op de CEC-bus: eerst als afspeelapparaat aanmelden en opnieuw
+                subprocess.run(["cec-ctl", "-d", dev, "--playback", "--osd-name", "IPTV Pi"],
+                               capture_output=True, timeout=8)
+                r = subprocess.run(["cec-ctl", "-d", dev, "--to", "0", *args], capture_output=True, text=True, timeout=8)
+            ok = ok or r.returncode == 0
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            continue
+    return ok
+
+
+def _cec_phys():
+    for dev in ("/dev/cec0", "/dev/cec1"):
+        if not os.path.exists(dev):
+            continue
+        try:
+            info = subprocess.run(["cec-ctl", "-d", dev], capture_output=True, text=True, timeout=8).stdout
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            continue
+        pa = next((ln.split(":", 1)[1].strip() for ln in info.splitlines() if "Physical Address" in ln), None)
+        if pa and pa != "f.f.f.f":
+            return pa
+    return None
+
+
+def _cec_wake():
+    ok = _cec("--image-view-on")
+    pa = _cec_phys()
+    if pa:
+        _cec("--active-source", f"phys-addr={pa}")   # meteen naar de HDMI-ingang van de Pi
+    return ok
+
+
+def _wol(mac, ip=None):
+    """Wake-on-LAN 'magic packet' naar de tv."""
+    data = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "").replace("-", "")) * 16
+    targets = {("255.255.255.255", 9), ("255.255.255.255", 7)}
+    if ip and ip.count(".") == 3:
+        targets.add((ip.rsplit(".", 1)[0] + ".255", 9))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for t in targets:
+            try:
+                s.sendto(data, t)
+            except OSError:
+                pass
+
+
+def power(tv_id, on):
+    state = config.load_state()
+    tv = _tvs(state).get(tv_id)
+    if not tv:
+        raise ValueError("Onbekende tv")
+    kind = tv.get("type", "android")
+    if tv_id == PI:
+        if on:
+            ok = _cec_wake()
+        else:
+            player.stop()
+            ok = _cec("--standby")
+        if not ok:
+            raise ValueError("De tv reageert niet via HDMI. Zet op de tv HDMI-CEC aan (bij LG heet dat SimpLink).")
+        return {"ok": True, "message": f"{tv['name']} gaat {'aan' if on else 'uit'}"}
+    if kind == "windows":
+        raise ValueError("Een pc kan ik niet op afstand aan- of uitzetten")
+    if on:
+        if tv.get("mac"):
+            _wol(tv["mac"], tv.get("ip"))
+        _send(tv_id, {"cmd": "power_on"})   # als de app nog wakker is: scherm aan
+        return {"ok": True, "message": f"Aanzetten van {tv['name']} gevraagd" +
+                ("" if tv.get("mac") else " (MAC-adres onbekend: Wake-on-LAN niet mogelijk)")}
+    _send(tv_id, {"cmd": "power_off"})
+    return {"ok": True, "message": f"{tv['name']} gaat uit"}
 
 
 def set_settings(tv_id, values):

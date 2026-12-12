@@ -197,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                     # Stream-adres om op een andere speler af te spelen (VLC op de pc, Android-tv)
                     return self._json(devices.stream_info(b.get("item_id"), b.get("episode")))
                 if path == "/api/tv/hello":
-                    return self._json(devices.hello(b.get("id", ""), str(b.get("name") or ""), str(b.get("model") or ""), str(b.get("version") or ""), str(b.get("type") or "android")))
+                    return self._json(devices.hello(b.get("id", ""), str(b.get("name") or ""), str(b.get("model") or ""), str(b.get("version") or ""), str(b.get("type") or "android"), self.client_address[0]))
                 if path == "/api/tv/status":
                     return self._json(devices.report(b.get("id", ""), b.get("status")))
                 if path == "/api/tvs/play":
@@ -208,6 +208,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(devices.set_settings(str(b.get("id", "")), b.get("settings") or {}))
                 if path == "/api/tvs/rename":
                     return self._json(devices.rename(str(b.get("id", "")), b.get("name")))
+                if path == "/api/tvs/move":
+                    return self._json(devices.move(str(b.get("from", "")), b.get("to") or []))
+                if path == "/api/tvs/power":
+                    return self._json(devices.power(str(b.get("id", "")), bool(b.get("on"))))
                 if path == "/api/tvs/forget":
                     return self._json(devices.forget(str(b.get("id", ""))))
                 if path == "/api/player/set":
