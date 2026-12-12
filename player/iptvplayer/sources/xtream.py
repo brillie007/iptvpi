@@ -1,4 +1,7 @@
 """Xtream Codes API (server-URL + gebruikersnaam + wachtwoord)."""
+import base64
+import math
+import time
 import urllib.parse
 
 from ..net import FetchError, fetch_json
@@ -64,14 +67,21 @@ class XtreamSource(Source):
                     "ref": str(s.get(id_field)),
                     "extra": {"ext": s.get("container_extension"), "rating": s.get("rating"),
                               "plot": s.get("plot"), "year": s.get("year") or s.get("releaseDate"),
-                              "genre": s.get("genre")},
+                              "genre": s.get("genre"),
+                              # terugkijken: aantal dagen dat de provider deze zender bewaart
+                              "archive": _archive_days(s) if kind == "live" else 0},
                 })
         return cats, items
 
     def resolve(self, item, episode=None):
         u, p = urllib.parse.quote(self.user), urllib.parse.quote(self.pwd)
         subs = []
-        if item["kind"] == "live":
+        if item["kind"] == "live" and episode and episode.get("archive"):
+            # Terugkijken: /timeshift/<user>/<pass>/<minuten>/<JJJJ-MM-DD:UU-MM>/<zender>.ts
+            a = episode["archive"]
+            minutes = max(1, math.ceil((int(a["stop"]) - int(a["start"])) / 60))
+            url = f"{self.base}/timeshift/{u}/{p}/{minutes}/{a['start_str']}/{item['ref']}.ts"
+        elif item["kind"] == "live":
             url = f"{self.base}/live/{u}/{p}/{item['ref']}.{self.live_ext}"
         elif item["kind"] == "movie":
             ext = (item.get("extra") or {}).get("ext") or "mp4"
@@ -125,12 +135,66 @@ class XtreamSource(Source):
         out.update({"seasons": seasons, "plot": out.get("plot") or info.get("plot"), "cover": info.get("cover")})
         return out
 
+    def archive_epg(self, item):
+        """Programma's die terug te kijken zijn (en wat er nu speelt), oudste eerst."""
+        data = self._api("get_simple_data_table", stream_id=item["ref"]) or {}
+        rows = data.get("epg_listings") if isinstance(data, dict) else None
+        days = int((item.get("extra") or {}).get("archive") or 0)
+        now = time.time()
+        oldest = now - max(days, 1) * 86400
+        out = []
+        for r in rows or []:
+            try:
+                start, stop = int(r.get("start_timestamp")), int(r.get("stop_timestamp"))
+            except (TypeError, ValueError):
+                continue
+            playing = start <= now < stop
+            if start > now or start < oldest:
+                continue
+            if not (str(r.get("has_archive", "0")) == "1" or playing):
+                continue
+            out.append({
+                "start": start, "stop": stop, "now": playing,
+                # starttijd zoals de server hem verwacht (in de tijdzone van de server)
+                "start_str": _server_time(r.get("start"), start),
+                "title": _b64(r.get("title")) or "Programma",
+                "descr": _b64(r.get("description")),
+            })
+        out.sort(key=lambda x: x["start"])
+        return out
+
     def epg_urls(self):
         urls = super().epg_urls()
         if urls:
             return urls
         q = urllib.parse.urlencode({"username": self.user, "password": self.pwd})
         return [f"{self.base}/xmltv.php?{q}"]
+
+
+def _archive_days(s: dict) -> int:
+    if str(s.get("tv_archive", "0")) != "1":
+        return 0
+    try:
+        return max(1, int(float(s.get("tv_archive_duration") or 1)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _b64(v):
+    if not v:
+        return ""
+    try:
+        return base64.b64decode(v).decode("utf-8", "replace").strip()
+    except (ValueError, TypeError):
+        return str(v)
+
+
+def _server_time(start_text, ts):
+    """'2026-12-12 20:30:00' -> '2026-12-12:20-30' (zelfde tijdzone als de server); anders lokale tijd."""
+    t = str(start_text or "").strip()
+    if len(t) >= 16 and t[4] == "-" and t[10] in " T":
+        return f"{t[:10]}:{t[11:13]}-{t[14:16]}"
+    return time.strftime("%Y-%m-%d:%H-%M", time.localtime(ts))
 
 
 def _subtitle_urls(info: dict) -> list:
