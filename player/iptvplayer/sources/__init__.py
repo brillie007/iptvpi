@@ -55,6 +55,9 @@ class AutoXtreamSource(XtreamSource):
     def details(self, item):
         return {} if self._is_m3u(item) else super().details(item)
 
+    def archive_epg(self, item):
+        return [] if self._is_m3u(item) else super().archive_epg(item)
+
     def series_info(self, item):
         return self.m3u.series_info(item) if self._is_m3u(item) else super().series_info(item)
 

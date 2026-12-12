@@ -41,6 +41,10 @@ class Source:
         url = self.cfg.get("epg_url")
         return [url] if url else []
 
+    def archive_epg(self, item: dict):
+        """Terug te kijken programma's (alleen bronnen die dat kunnen, zoals Xtream)."""
+        return []
+
     def short_epg(self, item: dict):
         """Voor bronnen zonder XMLTV (Stalker): actuele programma's op aanvraag."""
         return None
