@@ -117,14 +117,18 @@ function render(rows) {
 }
 
 /* ---------- tv's ---------- */
+// In de Windows-app: deze pc is zelf ook een tv (speelt af met mpv)
+const DESKTOP = window.IPTVDesktop || null;
+const tvLabel = (t) => t.name + (DESKTOP && t.id === DESKTOP.id ? " (deze pc)" : "");
 const tvById = (id) => S.tvs.find((t) => t.id === id);
 function targetName() {
   if (S.target === "all") return "alle tv's";
-  return tvById(S.target)?.name || "tv";
+  const t = tvById(S.target);
+  return t ? tvLabel(t) : DESKTOP && S.target === DESKTOP.id ? "deze pc" : "tv";
 }
 function targetOptions() {
   const on = S.tvs.filter((t) => t.online);
-  return S.tvs.map((t) => `<option value="${esc(t.id)}" ${S.target === t.id ? "selected" : ""}>${esc(t.name)}${t.online ? "" : " (uit)"}</option>`).join("") +
+  return S.tvs.map((t) => `<option value="${esc(t.id)}" ${S.target === t.id ? "selected" : ""}>${esc(tvLabel(t))}${t.online ? "" : " (uit)"}</option>`).join("") +
     (on.length > 1 ? `<option value="all" ${S.target === "all" ? "selected" : ""}>Alle tv's tegelijk</option>` : "");
 }
 function setTarget(v) {
@@ -133,7 +137,8 @@ function setTarget(v) {
   renderTargets();
 }
 function renderTargets() {
-  if (S.target !== "all" && !tvById(S.target) && S.tvs.length) S.target = S.tvs[0].id;
+  // (de pc zelf meldt zich soms net na het laden van de pagina: dan niet wegkiezen)
+  if (S.target !== "all" && !tvById(S.target) && S.tvs.length && !(DESKTOP && S.target === DESKTOP.id)) S.target = S.tvs[0].id;
   const html = targetOptions();
   document.querySelectorAll(".tsel").forEach((sel) => {
     if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
@@ -217,7 +222,7 @@ async function openMovie(item) {
       ${targetPicker()}
     </div>
     <div class="acts">
-      <button id="m-pc">💻 Afspelen op pc</button>
+      <button id="m-pc" class="pconly">💻 Afspelen op pc</button>
       <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button>
     </div></div>`);
   backdrop(d);
@@ -381,7 +386,8 @@ function renderNow(force) {
     $("#nowview").innerHTML =
       (multiPlaying ? `<div class="allbar"><span class="muted">${playingTvs().length} tv's spelen iets af</span><button data-all="pause">⏸ Alles pauzeren</button><button data-all="stop" class="stop">■ Alles stoppen</button></div>` : "") +
       S.tvs.map(tvCardHtml).join("") +
-      `<p class="muted hint">Nog een tv toevoegen? Installeer de IPTVPi-app op een Android-tv (Downloader → <b>${esc(location.host)}/apk</b>), open hem en koppel met dezelfde sleutel. Hij verschijnt dan hier.</p>` +
+      `<p class="muted hint">Nog een tv toevoegen? Installeer de IPTVPi-app op een Android-tv (Downloader → <b>${esc(location.host)}/apk</b>), open hem en koppel met dezelfde sleutel. Hij verschijnt dan hier.` +
+      (DESKTOP ? "" : ` Op een Windows-pc: <a href="/exe">download IPTVPi voor Windows</a> (speelt af zonder VLC).`) + `</p>` +
       updateHtml(S.update);
   }
   S.tvs.forEach(updateCard);
@@ -391,7 +397,7 @@ function tvCardHtml(tv) {
   const st = tv.status || {};
   const o = OPEN[tv.id] || {};
   const head = `<div class="tvhead"><span class="dot ${tv.online ? (st.playing ? "" : "idle") : "off"}"></span>
-      <b class="tvname">${esc(tv.name)}</b><span class="muted">${tv.type === "pi" ? "Raspberry Pi" : esc(tv.model || "Android-tv")}${tv.online ? "" : " · uit / app niet open"}</span>
+      <b class="tvname">${esc(tvLabel(tv))}</b><span class="muted">${tv.type === "pi" ? "Raspberry Pi" : tv.type === "windows" ? "Windows-pc" : esc(tv.model || "Android-tv")}${tv.online ? "" : " · uit / app niet open"}</span>
       ${tv.type !== "pi" ? `<span class="muted">· app ${esc(tv.app_version || "oude versie")}</span>` : ""}
       <span class="grow"></span>
       ${tv.update && tv.online ? `<button class="play" data-act="updapp" title="Nieuwe versie van de app installeren">⟳ App bijwerken</button>` : ""}
@@ -419,7 +425,7 @@ function tvCardHtml(tv) {
       </div></div>
       ${o.audio ? audioHtml(st) : ""}`;
   } else if (!tv.online) {
-    body = `<div class="idlebox muted">Deze tv staat uit of de IPTVPi-app is niet geopend. Open de app op de tv om hem te bedienen.</div>`;
+    body = `<div class="idlebox muted">${tv.type === "windows" ? "Deze pc staat uit of de IPTVPi-app is niet geopend." : "Deze tv staat uit of de IPTVPi-app is niet geopend. Open de app op de tv om hem te bedienen."}</div>`;
   } else {
     const l = tv.type === "pi" ? st.last : null;
     body = `<div class="idlebox"><span class="muted">Er speelt niets.</span>
@@ -585,7 +591,8 @@ async function start() {
   if (!who.paired) return showPair();
   if (new URLSearchParams(location.search).get("next") === "tv") { location.href = "/tv"; return; }
   document.title = `IPTVPi – ${who.name || ""}`;
-  try { S.target = localStorage.getItem("target") || "pi"; } catch { S.target = "pi"; }
+  try { S.target = localStorage.getItem("target") || (DESKTOP ? DESKTOP.id : "pi"); } catch { S.target = DESKTOP ? DESKTOP.id : "pi"; }
+  if (DESKTOP) document.body.classList.add("desktop");
   $("#pair").classList.add("hidden"); $("#app").classList.remove("hidden");
   api("/api/update").then((u) => { S.update = u; S.updKey = u.message; }).catch(() => {});
   await pollTvs();
