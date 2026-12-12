@@ -11,7 +11,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import catalog, config, portal
+from . import catalog, config, devices, portal
 from .net import FetchError
 from .player import Player
 
@@ -20,6 +20,7 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("image/svg+xml", ".svg")
 WEB = Path(__file__).resolve().parent / "web"
 player = Player()
+devices.player = player
 
 
 def connect_status():
@@ -165,6 +166,10 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/item":
                     it = catalog.item_details(q["id"])
                     return self._json(it or {}, 200 if it else 404)
+                if path == "/api/tvs":
+                    return self._json(devices.list_tvs())
+                if path == "/api/tv/wait":
+                    return self._json({"commands": devices.wait(q.get("id", ""), float(q.get("timeout", 25)))})
                 if path == "/api/player":
                     st = player.status()
                     st["tracks"] = player.tracks() if st["playing"] else []
@@ -189,32 +194,27 @@ class Handler(BaseHTTPRequestHandler):
                     catalog.save_progress(key, float(b.get("position") or 0), float(b.get("duration") or 0))
                     return self._json({"ok": True})
                 if path == "/api/pcstream":
-                    # Stream-adres om op de pc (VLC) af te spelen; de tv speelt gewoon door
-                    it = catalog.get_item(str(b.get("item_id", "")))
-                    if not it:
-                        return self._json({"error": "Onbekend item"}, 404)
-                    ep = b.get("episode")
-                    st = catalog.get_source(it["source_id"]).resolve(it, ep)
-                    title = it["name"] + (f" - {ep.get('name')}" if ep else "")
-                    key = f"{it['id']}#{ep['id']}" if isinstance(ep, dict) and ep.get("id") else it["id"]
-                    return self._json({"url": st["url"], "title": title, "user_agent": st.get("user_agent"),
-                                       "headers": st.get("headers") or {}, "subtitles": st.get("subtitles") or [],
-                                       "item_id": it["id"], "kind": it["kind"], "episode": ep,
-                                       "resume": catalog.get_progress(key) if it["kind"] != "live" else 0,
-                                       "number": it.get("number"), "logo": it.get("logo")})
+                    # Stream-adres om op een andere speler af te spelen (VLC op de pc, Android-tv)
+                    return self._json(devices.stream_info(b.get("item_id"), b.get("episode")))
+                if path == "/api/tv/hello":
+                    return self._json(devices.hello(b.get("id", ""), str(b.get("name") or ""), str(b.get("model") or "")))
+                if path == "/api/tv/status":
+                    return self._json(devices.report(b.get("id", ""), b.get("status")))
+                if path == "/api/tvs/play":
+                    return self._json(devices.play(b.get("targets"), b["item_id"], b.get("episode"), b.get("resume", True)))
+                if path == "/api/tvs/control":
+                    return self._json(devices.control(str(b.get("id", "")), str(b.get("action", "")), b.get("value")))
+                if path == "/api/tvs/settings":
+                    return self._json(devices.set_settings(str(b.get("id", "")), b.get("settings") or {}))
+                if path == "/api/tvs/rename":
+                    return self._json(devices.rename(str(b.get("id", "")), b.get("name")))
+                if path == "/api/tvs/forget":
+                    return self._json(devices.forget(str(b.get("id", ""))))
                 if path == "/api/player/set":
                     player.set_prop(str(b.get("prop", "")), b.get("value"))
                     return self._json({"ok": True})
                 if path == "/api/remote/settings":
-                    keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "subtitle_color", "audio_languages")
-                    state = config.load_state()
-                    local = state.setdefault("local_settings", {})
-                    for k in keys:
-                        if k in b:
-                            state["settings"][k] = b[k]
-                            local[k] = b[k]
-                    config.save_state(state)
-                    return self._json({k: state["settings"].get(k) for k in keys})
+                    return self._json(devices.set_settings(devices.PI, b))
                 if path == "/api/player/track":
                     player.set_track(b.get("type", "sub"), b.get("id"))
                     return self._json({"ok": True})

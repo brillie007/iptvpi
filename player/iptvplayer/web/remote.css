@@ -10,11 +10,11 @@ select { background: var(--panel); border: 1px solid var(--line); border-radius:
 
 /* koppelen */
 #pair { position: fixed; inset: 0; display: grid; place-items: center; }
-.paircard { width: 360px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 32px; text-align: center; }
+.paircard { width: min(360px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 32px; text-align: center; }
 .paircard h1 { font-size: 22px; margin: 12px 0 6px; }
 .paircard p { color: var(--muted); margin: 0 0 18px; }
 #pairform { display: flex; gap: 8px; }
-#pairkey { flex: 1; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; font-size: 22px; letter-spacing: 6px; text-align: center; }
+#pairkey { flex: 1; min-width: 0; width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; font-size: 22px; letter-spacing: 6px; text-align: center; }
 #pairform button { background: var(--accent); color: #111; border: 0; font-weight: 600; }
 .err { color: var(--danger); min-height: 1.4em; margin-top: 12px; }
 
@@ -79,13 +79,6 @@ footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; fle
 
 #toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: #262b35; border: 1px solid var(--line); padding: 10px 18px; border-radius: 8px; z-index: 9; }
 
-@media (max-width: 700px) {
-  #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
-  aside { grid-row: 1; max-height: 40vh; }
-  main { grid-row: 2; }
-  .mbox { flex-direction: column; }
-  .mbox .big { width: 140px; }
-}
 
 /* nu bezig */
 #views .dot { display: inline-block; margin-left: 6px; vertical-align: middle; }
@@ -121,3 +114,84 @@ input[type=range] { width: 220px; accent-color: var(--accent); }
 .ep .pcbtn { margin-left: 8px; }
 .pcbtn:hover { opacity: 1; border-color: var(--accent); }
 .ep .d { margin-left: auto; }
+
+/* tv kiezen */
+.target { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 4px; }
+.target label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; padding: 0 6px; }
+.target select { max-width: none; width: 100%; padding: 9px; border-color: #4a3a1f; background: #262017; color: var(--accent); font-weight: 600; }
+.tpick { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.tpick select { max-width: 200px; }
+.epplay { color: var(--accent); }
+.nptitle { cursor: pointer; }
+
+/* nu bezig per tv */
+.tvcard { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+.tvcard.offline { opacity: .7; }
+.tvcard .npcard { border: 0; padding: 14px 0 4px; background: none; }
+.tvhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tvhead .tvname { font-size: 17px; }
+.tvhead .grow { flex: 1; }
+.tvhead button { padding: 5px 10px; }
+button.on { border-color: var(--accent); color: var(--accent); }
+.dot.idle { background: #8a93a6; }
+.dot.off { background: #4a5060; }
+.idlebox { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 0 4px; }
+button.play { background: var(--accent); color: #111; border: 0; font-weight: 600; }
+.panel { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.panel h3 { margin: 0 0 12px; font-size: 15px; }
+label.plain { color: inherit !important; }
+.allbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.allbar span { flex: 1; }
+.hint { margin: 4px 2px 18px; line-height: 1.5; }
+.tvcard .grid2 { margin-top: 4px; }
+
+/* ---------- telefoon ---------- */
+@media (max-width: 700px) {
+  html, body { font-size: 15px; }
+  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100dvh; }
+  #app > * { min-width: 0; }
+  .target select { flex: 1; min-width: 0; }
+  aside { grid-row: 1; border-right: 0; border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
+  .brand { padding: 10px 14px 6px; font-size: 16px; }
+  .target { flex-direction: row; align-items: center; padding: 0 12px 8px; gap: 8px; }
+  .target label { padding: 0; white-space: nowrap; }
+  #views { flex-direction: row; overflow-x: auto; padding: 0 8px 6px; gap: 4px; scrollbar-width: none; }
+  #views button { white-space: nowrap; padding: 8px 12px; border-radius: 18px; background: #1d212a; }
+  #filters { flex-direction: row; align-items: center; padding: 0 12px 6px; gap: 8px; }
+  #filters .catlabel { padding: 0; }
+  .catlabel { display: none; }
+  #cats { display: flex; flex: none; overflow-x: auto; gap: 6px; padding: 0 12px 10px; scrollbar-width: none; }
+  #cats .cat { white-space: nowrap; flex: none; background: #1d212a; border-radius: 16px; padding: 6px 12px; }
+  #cats .cat span:last-child { display: none; }
+  main { grid-row: 2; }
+  header { padding: 8px 12px; }
+  #search { max-width: none; }
+  #count { display: none; }
+  #grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; padding: 12px; }
+  #grid.list { grid-template-columns: 1fr; }
+  .card .t { padding: 6px 8px; font-size: 13px; }
+  .pcbtn, .pconly { display: none; }
+  #modal { place-items: end center; }
+  .mbox { flex-direction: column; width: 100vw; max-height: 92dvh; border-radius: 14px 14px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); gap: 14px; }
+  .mbox .big { width: 120px; }
+  .mbox .acts button { flex: 1; padding: 11px 12px; }
+  .ep { padding: 11px 8px; }
+  footer { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); gap: 8px; }
+  .nptitle { min-width: 0; width: 100%; }
+  .npbtns { width: 100%; }
+  .npbtns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .npbtns button { padding: 10px 4px; }
+  .npbtns [data-cmd=vol_up], .npbtns [data-cmd=vol_down] { display: none; }
+  .npbtns select { grid-column: span 2; }
+  .npbtns select { max-width: none; width: 100%; }
+  #nowview { padding: 12px; }
+  .tvcard { padding: 14px; }
+  .npcard { flex-direction: column; gap: 12px; }
+  .npcard .art { width: 110px; }
+  .npcard .art.live { width: 140px; }
+  .ctrls button { flex: 1 1 auto; padding: 11px 12px; }
+  .grid2 { grid-template-columns: 1fr; gap: 6px; }
+  .grid2 > label:not(.plain) { margin-top: 8px; }
+  input[type=range] { width: 100%; max-width: 260px; }
+  #toast { bottom: calc(110px + env(safe-area-inset-bottom)); width: max-content; max-width: 92vw; }
+}
