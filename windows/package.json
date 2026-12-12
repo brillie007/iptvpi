@@ -1,0 +1,60 @@
+{
+  "name": "iptvpi-windows",
+  "productName": "IPTVPi",
+  "version": "0.1.0",
+  "description": "IPTVPi voor Windows: speelt films, series en zenders van je IPTVPi af op de pc",
+  "author": "IPTVPi",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "nl.iptvpi.windows",
+    "productName": "IPTVPi",
+    "artifactName": "IPTVPi-Setup.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "player.js",
+      "preload.js",
+      "setup.html",
+      "package.json",
+      "build/icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "mpv",
+        "to": "mpv"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "IPTVPi"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "brillie007",
+        "repo": "iptvpi"
+      }
+    ]
+  }
+}
