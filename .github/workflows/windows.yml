@@ -1,0 +1,75 @@
+# Windows-app (IPTVPi-Setup.exe) bouwen.
+# Bij elke release (tag v*) komt de installer bij de release; de app werkt zichzelf daarmee bij.
+# De Pi verwijst http://<pi>:8091/exe naar de nieuwste versie.
+name: Windows-app bouwen
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versie bepalen
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="$(cat VERSION | tr -d '\r\n')-test.${GITHUB_RUN_NUMBER}"; fi
+          echo "V=$V" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: mpv ophalen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: windows
+        run: |
+          URL=$(gh api repos/shinchiro/mpv-winbuild-cmake/releases/latest --jq '.assets[] | select(.name | test("^mpv-x86_64-[0-9]{8}-git-.*\\.7z$")) | .browser_download_url' | head -n1)
+          echo "mpv: $URL"
+          test -n "$URL"
+          curl -sSL -o mpv.7z "$URL"
+          7z x mpv.7z -ompv -y > /dev/null
+          rm mpv.7z
+          ls mpv
+          test -f mpv/mpv.exe
+
+      - name: Installer bouwen
+        working-directory: windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund sharp@0.33.5
+          mkdir -p build
+          node -e "require('sharp')('../player/iptvplayer/web/icon.svg',{density:600}).resize(512,512).png().toFile('build/icon.png').then(()=>console.log('icoon ok'))"
+          npx electron-builder --win nsis --publish never -c.extraMetadata.version="$V"
+          ls -l dist
+          test -f dist/IPTVPi-Setup.exe
+          test -f dist/latest.yml
+          cat dist/latest.yml
+
+      - name: Bij de release zetten
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            windows/dist/IPTVPi-Setup.exe
+            windows/dist/IPTVPi-Setup.exe.blockmap
+            windows/dist/latest.yml
+
+      - name: Als artifact bewaren
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPTVPi-Setup
+          path: windows/dist/IPTVPi-Setup.exe
