@@ -197,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                     # Stream-adres om op een andere speler af te spelen (VLC op de pc, Android-tv)
                     return self._json(devices.stream_info(b.get("item_id"), b.get("episode")))
                 if path == "/api/tv/hello":
-                    return self._json(devices.hello(b.get("id", ""), str(b.get("name") or ""), str(b.get("model") or ""), str(b.get("version") or "")))
+                    return self._json(devices.hello(b.get("id", ""), str(b.get("name") or ""), str(b.get("model") or ""), str(b.get("version") or ""), str(b.get("type") or "android")))
                 if path == "/api/tv/status":
                     return self._json(devices.report(b.get("id", ""), b.get("status")))
                 if path == "/api/tvs/play":
@@ -319,9 +319,10 @@ class RemoteHandler(Handler):
                     self.end_headers()
                     return
                 return self._static("index.html")
-            if path == "/apk":
+            if path in ("/apk", "/exe", "/windows"):
+                name = "IPTVPi.apk" if path == "/apk" else "IPTVPi-Setup.exe"
                 self.send_response(302)
-                self.send_header("Location", "https://github.com/brillie007/iptvpi/releases/latest/download/IPTVPi.apk")
+                self.send_header("Location", f"https://github.com/brillie007/iptvpi/releases/latest/download/{name}")
                 self.end_headers()
                 return
             if path == "/api/remote/whoami":

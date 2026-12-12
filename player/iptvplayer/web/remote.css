@@ -195,3 +195,7 @@ label.plain { color: inherit !important; }
   input[type=range] { width: 100%; max-width: 260px; }
   #toast { bottom: calc(110px + env(safe-area-inset-bottom)); width: max-content; max-width: 92vw; }
 }
+
+/* in de Windows-app speelt de pc zelf af: geen VLC-knoppen */
+body.desktop .pcbtn, body.desktop .pconly { display: none !important; }
+.hint a { color: var(--accent); }

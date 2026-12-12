@@ -41,7 +41,7 @@ def settings_for(tv_id):
 
 # ---------------- Android-app ----------------
 
-def hello(tv_id, name="", model="", version=""):
+def hello(tv_id, name="", model="", version="", kind="android"):
     """Aanmelden van een Android-tv; geeft zijn naam en instellingen terug."""
     tv_id = str(tv_id)[:64]
     if not tv_id or tv_id == PI:
@@ -50,11 +50,12 @@ def hello(tv_id, name="", model="", version=""):
     tvs = _tvs(state)
     if tv_id not in tvs:
         used = {t.get("name") for t in tvs.values()}
-        base = (name or model or "Android-tv").strip()[:40] or "Android-tv"
+        default = "Pc" if kind == "windows" else "Android-tv"
+        base = (name or model or default).strip()[:40] or default
         nm, n = base, 2
         while nm in used:
             nm, n = f"{base} {n}", n + 1
-        tvs[tv_id] = {"name": nm, "type": "android", "model": model[:60]}
+        tvs[tv_id] = {"name": nm, "type": kind if kind in ("android", "windows") else "android", "model": model[:60]}
         config.save_state(state)
     version = str(version or "")[:20]
     if version and tvs[tv_id].get("app_version") != version:
@@ -183,7 +184,7 @@ def play(targets, item_id, episode=None, resume=True):
             problems.append(f"Onbekende tv {tv_id}")
             continue
         if not tv["online"]:
-            problems.append(f"{tv['name']} staat uit of de app is niet open")
+            problems.append(f"{tv['name']} staat uit of de IPTVPi-app is niet open")
             continue
         if tv_id == PI:
             player.play(item_id, episode, resume)
