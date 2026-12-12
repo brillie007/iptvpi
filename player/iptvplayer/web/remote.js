@@ -385,7 +385,7 @@ const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
 
 function renderNow(force) {
-  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
+  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
     (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
   const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
     ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
@@ -451,8 +451,9 @@ function powerBtns(tv) {
   if (!tv.can_power) return "";
   if (tv.type === "pi") return `<button data-act="pwron" title="Tv aanzetten en naar de Pi schakelen">⏻ Aan</button><button data-act="pwroff" title="Tv uitzetten (stopt ook het afspelen)">⏻ Uit</button>`;
   // Android: altijd beide knoppen; in stand-by blijft de app vaak nog verbonden
+  const pair = tv.atv_paired ? "" : `<button data-act="atvpair" title="Eenmalig koppelen zodat de Pi deze tv betrouwbaar aan- en uitzet (zoals de Google TV-app)">🔗 Aan/uit koppelen</button>`;
   return `${tv.standby ? '<span class="badge">stand-by</span>' : ""}<button data-act="pwron" title="${tv.wol ? "Tv aanzetten (ook via Wake-on-LAN)" : "Tv aanzetten"}">⏻ Aan</button>` +
-    (tv.online && !tv.standby ? `<button data-act="pwroff" title="Tv uitzetten (stand-by)">⏻ Uit</button>` : "");
+    (tv.online && !tv.standby ? `<button data-act="pwroff" title="Tv uitzetten (stand-by)">⏻ Uit</button>` : "") + pair;
 }
 
 function moveHtml(tv) {
@@ -564,10 +565,27 @@ $("#nowview").addEventListener("click", async (e) => {
       setTimeout(pollTvs, 800);
       break;
     }
+    case "atvpair": {
+      if (!confirm(`${tv.name} koppelen voor aan/uit via het netwerk?\n\nDe tv moet aan staan. Er verschijnt zo een code van 6 tekens op de tv.`)) break;
+      try {
+        toast("Verbinden met de tv…");
+        await api("/api/tvs/atv_pair", { id: tv.id, step: "start" });
+        for (let tries = 0; tries < 3; tries++) {
+          const code = prompt(`Typ de code die nu op ${tv.name} staat (6 tekens):`);
+          if (!code) break;
+          try {
+            const r = await api("/api/tvs/atv_pair", { id: tv.id, step: "finish", code });
+            toast("✓ " + r.message, 6000); pollTvs(); break;
+          } catch (err) { toast(err.message, 6000); if (!/opnieuw/.test(err.message)) break; }
+        }
+      } catch (err) { toast(err.message, 8000); }
+      break;
+    }
     case "pwron":
     case "pwroff": {
       const on = a.dataset.act === "pwron";
       if (!on && st.playing && !confirm(`${tv.name} uitzetten? Wat er speelt stopt dan.`)) break;
+      toast(on ? `${tv.name} aanzetten…` : `${tv.name} uitzetten…`, 20000);
       try { const r = await api("/api/tvs/power", { id: tv.id, on }); toast(r.message || "✓", 5000); }
       catch (err) { toast(err.message, 7000); }
       setTimeout(pollTvs, 1500);
