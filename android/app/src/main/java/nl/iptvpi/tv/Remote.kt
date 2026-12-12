@@ -24,6 +24,8 @@ object Remote {
     /** Instellingen voor deze tv (ondertitels, talen), ingesteld in de webinterface. */
     @Volatile var settings: JSONObject = JSONObject()
     @Volatile var name: String = ""
+    /** Melding die met de volgende status mee naar de Pi gaat (verschijnt op telefoon/pc). */
+    @Volatile var pendingError: String? = null
 
     fun start(act: Activity) {
         activity = WeakReference(act)
@@ -91,6 +93,12 @@ object Remote {
             }
             "name" -> name = c.optString("value")
             "update_app" -> activity.get()?.let { Updater.check(it, ask = false, quiet = false) }
+            "power_off" -> {
+                val ctx: Context = activity.get() ?: app ?: return
+                Power.off(activity.get(), ctx)
+                if (player.get() == null) report(JSONObject().put("playing", false))
+            }
+            "power_on" -> app?.let { Power.on(it) }
             else -> player.get()?.control(cmd, c.opt("value"))
         }
     }
@@ -100,6 +108,7 @@ object Remote {
         val ctx = app ?: return
         val srv = server()
         if (srv.isEmpty()) return
+        pendingError?.let { status.put("error", it); pendingError = null }
         val body = JSONObject().put("id", Api.deviceId(ctx)).put("status", status)
         Thread { Api.post(srv, "/api/tv/status", body) }.start()
     }
