@@ -209,3 +209,4 @@ body.desktop .pcbtn, body.desktop .pconly { display: none !important; }
 .hint a { color: var(--accent); }
 .mbox .acts .chip { flex: none; padding: 7px 12px 7px 8px; }
 .chip.on .ck { font-weight: 700; }
+.badge { font-size: 12px; padding: 3px 8px; border-radius: 10px; background: #2a2f3a; color: var(--muted); }

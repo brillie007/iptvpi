@@ -58,7 +58,10 @@ object Remote {
                 name = r.optString("name")
                 hello = true
             }
-            val res = Api.get(srv, "/api/tv/wait?id=${Uri.encode(id)}&timeout=25", readTimeout = 35000)
+            val screen = try {
+                if ((ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive) "on" else "off"
+            } catch (e: Exception) { "on" }
+            val res = Api.get(srv, "/api/tv/wait?id=${Uri.encode(id)}&timeout=25&screen=$screen", readTimeout = 35000)
             if (res == null) { hello = false; sleep(3000); continue }
             val cmds = res.optJSONArray("commands") ?: continue
             for (i in 0 until cmds.length()) {

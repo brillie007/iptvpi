@@ -169,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/tvs":
                     return self._json(devices.list_tvs())
                 if path == "/api/tv/wait":
-                    return self._json({"commands": devices.wait(q.get("id", ""), float(q.get("timeout", 25)))})
+                    return self._json({"commands": devices.wait(q.get("id", ""), float(q.get("timeout", 25)), q.get("screen"))})
                 if path == "/api/player":
                     st = player.status()
                     st["tracks"] = player.tracks() if st["playing"] else []

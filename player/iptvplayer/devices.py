@@ -100,12 +100,14 @@ def report(tv_id, status):
     return {"ok": True}
 
 
-def wait(tv_id, timeout=25.0):
+def wait(tv_id, timeout=25.0, screen=None):
     """Lang wachten op opdrachten voor deze tv (houdt de tv ook als 'aan' gemarkeerd)."""
     tv_id = str(tv_id)
     end = time.time() + max(1.0, min(float(timeout), 30.0))
     with _lock:
         rt = _rt(tv_id)
+        if screen in ("on", "off"):
+            rt["screen_off"] = screen == "off"
         while True:
             rt["seen"] = time.time()
             if rt["queue"]:
@@ -153,6 +155,7 @@ def list_tvs():
             if status.get("playing") and status.get("kind") == "live" and status.get("item_id"):
                 status["epg"] = catalog.item_epg(status["item_id"])[:2]
         out.append({"id": tv_id, "name": tv.get("name") or tv_id, "type": tv.get("type", "android"),
+                    "standby": bool(online and rt.get("screen_off")),
                     "can_power": tv.get("type", "android") in ("pi", "android") if tv_id != PI else True,
                     "wol": bool(tv.get("mac")),
                     "model": tv.get("model"), "online": online, "status": status,
@@ -361,9 +364,13 @@ def power(tv_id, on):
         if tv.get("mac"):
             _wol(tv["mac"], tv.get("ip"))
         _send(tv_id, {"cmd": "power_on"})   # als de app nog wakker is: scherm aan
+        with _lock:
+            _rt(tv_id)["screen_off"] = False
         return {"ok": True, "message": f"Aanzetten van {tv['name']} gevraagd" +
                 ("" if tv.get("mac") else " (MAC-adres onbekend: Wake-on-LAN niet mogelijk)")}
     _send(tv_id, {"cmd": "power_off"})
+    with _lock:
+        _rt(tv_id)["screen_off"] = True
     return {"ok": True, "message": f"{tv['name']} gaat uit"}
 
 
