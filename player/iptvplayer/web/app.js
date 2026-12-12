@@ -164,7 +164,7 @@ function listHtml() {
     }
     const img = it.logo ? `<img loading="lazy" src="${esc(it.logo)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'noimg'}))">` : `<div class="noimg"></div>`;
     return `<div class="row ch ${i === S.itemIdx ? "sel" : ""}"><span class="num">${it.number ?? ""}</span>${img}
-      <div class="t"><b>${esc(it.name)} ${it.fav ? '<span class="star">★</span>' : ""}</b><small>${sub}</small>${bar}</div></div>`;
+      <div class="t"><b>${esc(it.name)} ${it.fav ? '<span class="star">★</span>' : ""}${it.extra?.archive ? '<span class="arc" title="Terugkijken">🕘</span>' : ""}</b><small>${sub}</small>${bar}</div></div>`;
   }).join("");
 }
 function gridHtml() {
@@ -198,7 +198,8 @@ function updateDetail() {
     const progs = await api(`/api/epg?id=${encodeURIComponent(it.id)}`).catch(() => []);
     if (S.items[S.itemIdx] !== it) return;
     const now = Date.now() / 1000;
-    el.innerHTML = `<h2>${esc(it.name)}</h2>` + (progs.length ? progs.map((p) =>
+    const hint = it.extra?.archive ? `<div class="archint">🕘 Terugkijken: druk op ▶ (pijl rechts)</div>` : "";
+    el.innerHTML = `<h2>${esc(it.name)}</h2>${hint}` + (progs.length ? progs.map((p) =>
       `<div class="prog ${p.start <= now && p.stop > now ? "now" : ""}"><div class="tm">${hhmm(p.start)} – ${hhmm(p.stop)}</div>
        <div>${esc(p.title)}</div>${p.descr ? `<p>${esc(p.descr)}</p>` : ""}</div>`).join("") : `<div class="muted">Geen gidsinformatie</div>`);
   }, 300);
@@ -259,20 +260,52 @@ async function settingsAction(row) {
 }
 
 /* ---------------- afspelen ---------------- */
-async function play(item, episode, resume = true) {
-  toast(`Starten: ${item.name}${episode ? " – " + episode.name : ""}`, 3000);
+async function play(item, episode, resume = true, archive = null) {
+  toast(`Starten: ${item.name}${episode ? " – " + episode.name : ""}${archive ? " – " + archive.title : ""}`, 3000);
   if (ANDROID) {
     // De tv speelt zelf af: haal het stream-adres bij de Pi en geef het aan de app
     try {
-      const st = await api("/api/pcstream", { item_id: item.id, episode: episode || null });
+      const st = await api("/api/pcstream", { item_id: item.id, episode: episode || null, archive });
       if (!resume) st.resume = 0;
       st.title = st.title || item.name;
       window.IPTVAndroid.play(JSON.stringify(st));
     } catch (e) { toast(`Afspelen mislukt: ${e.message}`, 5000); }
     return;
   }
-  try { await api("/api/play", { item_id: item.id, episode: episode || null, resume }); }
+  try { await api("/api/play", { item_id: item.id, episode: episode || null, resume, archive }); }
   catch (e) { toast(`Afspelen mislukt: ${e.message}`, 5000); }
+}
+
+/* ---------------- terugkijken ---------------- */
+function dayLabel(t) {
+  const d = new Date(t * 1000), today = new Date();
+  const diff = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (diff === 0) return "Vandaag";
+  if (diff === 1) return "Gisteren";
+  return d.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "short" });
+}
+async function openArchive(item) {
+  $("#overlay").innerHTML = `<h1>🕘 ${esc(item.name)}</h1><div class="muted">Gids laden…</div>`;
+  $("#overlay").classList.remove("hidden");
+  S.overlay = { type: "loading" };
+  try {
+    const data = await api(`/api/archive?id=${encodeURIComponent(item.id)}`);
+    if (S.overlay?.type !== "loading") return;
+    const progs = data.programs || [];
+    if (!progs.length) throw new Error("Er is (nog) niets terug te kijken op deze zender");
+    const days = [...new Set(progs.map((p) => dayLabel(p.start)))].map((label) => ({ label, progs: progs.filter((p) => dayLabel(p.start) === label) }));
+    const d = days.length - 1;
+    S.overlay = { type: "archive", item, days, zone: "eps", s: d, e: days[d].progs.length - 1 };
+    renderArchive();
+  } catch (e) { closeOverlay(); toast(e.message, 4000); }
+}
+function renderArchive() {
+  const o = S.overlay, day = o.days[o.s];
+  $("#overlay").innerHTML = `<h1>🕘 ${esc(o.item.name)} terugkijken</h1>
+    <div class="muted">OK = afspelen · bij het programma van nu begint hij vooraan</div>
+    <div class="cols"><div class="seasons zone ${o.zone === "seasons" ? "focus" : ""}">${o.days.map((x, i) => `<div class="row ${i === o.s ? "sel" : ""}">${esc(x.label)}<span class="count">${x.progs.length}</span></div>`).join("")}</div>
+    <div class="eps zone ${o.zone === "eps" ? "focus" : ""}">${day.progs.map((p, i) => `<div class="row ${i === o.e ? "sel" : ""}"><span class="num">${hhmm(p.start)}</span>${esc(p.title)}${p.now ? '<span class="count live">nu</span>' : p.resume > 60 ? `<span class="count">verder ${mmss(p.resume)}</span>` : ""}</div>`).join("")}</div></div>`;
+  document.querySelectorAll("#overlay .zone").forEach(scrollSel);
 }
 
 /* ---------------- overlays: film, serie, zoeken ---------------- */
@@ -441,6 +474,10 @@ function onKey(e) {
       }
       return;
     }
+    if (k === "ArrowRight" && cols === 1) {
+      const it = S.items[S.itemIdx];
+      if (it && it.kind === "live" && it.extra?.archive) { openArchive(it); return; }
+    }
     if (k === "ArrowLeft" || k === "Escape") {
       S.zone = $("main").classList.contains("nocats") ? "menu" : "cats"; focusZones(); return;
     }
@@ -488,6 +525,18 @@ function overlayKey(k, e) {
     return;
   }
   if (o.type === "search" && e.key === "Backspace") { o.text = o.text.slice(0, -1); renderSearch(); return; }
+  if (o.type === "archive") {
+    const day = o.days[o.s];
+    if (k === "Escape") { closeOverlay(); return; }
+    if (o.zone === "seasons") {
+      if (k === "ArrowUp" || k === "ArrowDown") { o.s = moveIn(o.days.length, o.s, k === "ArrowUp" ? -1 : 1); o.e = Math.max(0, o.days[o.s].progs.length - 1); renderArchive(); }
+      else if (k === "ArrowRight" || k === "Enter") { o.zone = "eps"; renderArchive(); }
+    } else if (k === "ArrowUp" || k === "ArrowDown" || k === "PageUp" || k === "PageDown") {
+      o.e = moveIn(day.progs.length, o.e, { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[k]); renderArchive();
+    } else if (k === "ArrowLeft") { o.zone = "seasons"; renderArchive(); }
+    else if (k === "Enter") { const p = day.progs[o.e]; closeOverlay(); play(o.item, null, !p.now, p); }
+    return;
+  }
   if (k === "Escape") {
     if (o.type === "series" && o.zone === "eps") { o.zone = "seasons"; renderSeries(); return; }
     closeOverlay();
