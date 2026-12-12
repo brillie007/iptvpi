@@ -210,3 +210,15 @@ body.desktop .pcbtn, body.desktop .pconly { display: none !important; }
 .mbox .acts .chip { flex: none; padding: 7px 12px 7px 8px; }
 .chip.on .ck { font-weight: 700; }
 .badge { font-size: 12px; padding: 3px 8px; border-radius: 10px; background: #2a2f3a; color: var(--muted); }
+
+/* terugkijken */
+.arcbtn { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-left: 4px; cursor: pointer; }
+.arcbtn:hover { border-color: var(--accent); }
+.arclist { max-height: 52vh; overflow-y: auto; margin-top: 6px; }
+.ep.arc { align-items: flex-start; }
+.ep.arc .arct { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ep.arc .arct small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep.arc.now { background: #262017; }
+.badge.live { background: #b3261e; color: #fff; }
+.chlogo { object-fit: contain; background: #fff1; padding: 10px; }
+.ep.arc .n { min-width: 52px; color: var(--muted); }

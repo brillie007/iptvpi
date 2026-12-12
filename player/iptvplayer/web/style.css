@@ -110,3 +110,8 @@ footer { position: absolute; bottom: 0; left: 0; right: 0; height: 70px; display
   border: 2px solid var(--accent); padding: 18px 34px; border-radius: 14px; z-index: 20; font-size: 26px; }
 .empty { padding: 40px; color: var(--muted); text-align: center; }
 .zone.focus .sel small span { color: #d6e6ff !important; }
+
+/* terugkijken */
+.row .arc { margin-left: 10px; font-size: .85em; opacity: .85; }
+.archint { color: var(--accent); margin: 6px 0 14px; }
+.count.live { background: #b3261e; color: #fff; padding: 2px 10px; border-radius: 10px; }

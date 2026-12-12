@@ -168,6 +168,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(it or {}, 200 if it else 404)
                 if path == "/api/tvs":
                     return self._json(devices.list_tvs())
+                if path == "/api/archive":
+                    return self._json(catalog.archive(q.get("id", "")))
                 if path == "/api/tv/wait":
                     return self._json({"commands": devices.wait(q.get("id", ""), float(q.get("timeout", 25)), q.get("screen"))})
                 if path == "/api/player":
@@ -180,6 +182,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(st)
             elif method == "POST":
                 b = self._body()
+                if b.get("archive") and not b.get("episode"):
+                    b["episode"] = catalog.archive_episode(b["archive"])
                 if path == "/api/play":
                     return self._json(player.play(b["item_id"], b.get("episode"), b.get("resume", True)))
                 if path == "/api/player/command":
