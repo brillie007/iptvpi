@@ -197,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                     # Stream-adres om op een andere speler af te spelen (VLC op de pc, Android-tv)
                     return self._json(devices.stream_info(b.get("item_id"), b.get("episode")))
                 if path == "/api/tv/hello":
-                    return self._json(devices.hello(b.get("id", ""), str(b.get("name") or ""), str(b.get("model") or "")))
+                    return self._json(devices.hello(b.get("id", ""), str(b.get("name") or ""), str(b.get("model") or ""), str(b.get("version") or "")))
                 if path == "/api/tv/status":
                     return self._json(devices.report(b.get("id", ""), b.get("status")))
                 if path == "/api/tvs/play":

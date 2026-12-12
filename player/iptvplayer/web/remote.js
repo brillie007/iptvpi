@@ -371,7 +371,7 @@ const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
 
 function renderNow(force) {
-  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.status?.playing, t.status?.item_id, t.status?.title,
+  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.app_version, t.update, t.status?.playing, t.status?.item_id, t.status?.title,
     (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
   const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
     ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
@@ -392,7 +392,9 @@ function tvCardHtml(tv) {
   const o = OPEN[tv.id] || {};
   const head = `<div class="tvhead"><span class="dot ${tv.online ? (st.playing ? "" : "idle") : "off"}"></span>
       <b class="tvname">${esc(tv.name)}</b><span class="muted">${tv.type === "pi" ? "Raspberry Pi" : esc(tv.model || "Android-tv")}${tv.online ? "" : " · uit / app niet open"}</span>
+      ${tv.type !== "pi" ? `<span class="muted">· app ${esc(tv.app_version || "oude versie")}</span>` : ""}
       <span class="grow"></span>
+      ${tv.update && tv.online ? `<button class="play" data-act="updapp" title="Nieuwe versie van de app installeren">⟳ App bijwerken</button>` : ""}
       <button data-act="rename" title="Naam wijzigen">✎</button>
       <button data-act="settings" class="${o.settings ? "on" : ""}" title="Instellingen voor deze tv">⚙ Instellingen</button>
       ${tv.type !== "pi" && !tv.online ? `<button data-act="forget" title="Uit de lijst halen">🗑</button>` : ""}</div>`;
@@ -523,6 +525,12 @@ $("#nowview").addEventListener("click", async (e) => {
     case "dlplus": ctl(tv.id, "sub_delay", (+st.sub_delay || 0) + 0.5); break;
     case "dl0": ctl(tv.id, "sub_delay", 0); break;
     case "pc": pcPlay({ id: st.item_id }, st.episode); break;
+    case "updapp":
+      try {
+        await api("/api/tvs/control", { id: tv.id, action: "update_app" });
+        toast(`${tv.name} downloadt de nieuwe app. Druk daarna op de tv op "Installeren" of "Bijwerken".`, 8000);
+      } catch (err) { toast(err.message); }
+      break;
     case "target": setTarget(tv.id); toast(`Afspelen gaat nu naar ${tv.name}`); break;
     case "resume": {
       const l = st.last; toast(`Starten op ${tv.name}: ${l.title}`);

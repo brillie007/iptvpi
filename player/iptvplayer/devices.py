@@ -8,6 +8,7 @@ import threading
 import time
 
 from . import catalog, config
+from .portal import VERSION as PI_VERSION
 
 PI = "pi"
 ONLINE_SECONDS = 45          # zo lang na het laatste contact geldt een Android-tv als 'aan'
@@ -40,7 +41,7 @@ def settings_for(tv_id):
 
 # ---------------- Android-app ----------------
 
-def hello(tv_id, name="", model=""):
+def hello(tv_id, name="", model="", version=""):
     """Aanmelden van een Android-tv; geeft zijn naam en instellingen terug."""
     tv_id = str(tv_id)[:64]
     if not tv_id or tv_id == PI:
@@ -55,9 +56,13 @@ def hello(tv_id, name="", model=""):
             nm, n = f"{base} {n}", n + 1
         tvs[tv_id] = {"name": nm, "type": "android", "model": model[:60]}
         config.save_state(state)
+    version = str(version or "")[:20]
+    if version and tvs[tv_id].get("app_version") != version:
+        tvs[tv_id]["app_version"] = version
+        config.save_state(state)
     with _lock:
         _rt(tv_id)["seen"] = time.time()
-    return {"id": tv_id, "name": tvs[tv_id]["name"], "settings": settings_for(tv_id)}
+    return {"id": tv_id, "name": tvs[tv_id]["name"], "settings": settings_for(tv_id), "latest_app": PI_VERSION}
 
 
 def report(tv_id, status):
@@ -122,8 +127,24 @@ def list_tvs():
                 status["epg"] = catalog.item_epg(status["item_id"])[:2]
         out.append({"id": tv_id, "name": tv.get("name") or tv_id, "type": tv.get("type", "android"),
                     "model": tv.get("model"), "online": online, "status": status,
+                    "app_version": PI_VERSION if tv_id == PI else tv.get("app_version"),
+                    "update": tv_id != PI and _older(tv.get("app_version"), PI_VERSION),
                     "settings": settings_for(tv_id)})
     return out
+
+
+def _ver(v):
+    out = []
+    for part in str(v or "").split("-")[0].split("."):
+        out.append(int(part) if part.isdigit() else 0)
+    return out
+
+
+def _older(have, latest):
+    """True als de app op de tv ouder is dan de versie van de Pi (oude apps melden geen versie)."""
+    if not latest or latest == "dev":
+        return False
+    return not have or _ver(have) < _ver(latest)
 
 
 def online_ids():
@@ -183,13 +204,15 @@ PI_COMMANDS = {"pause": "pause", "stop": "stop", "mute": "mute", "zap_next": "za
                "seek_fwd": "seek_fwd", "seek_back": "seek_back", "vol_up": "vol_up", "vol_down": "vol_down"}
 PI_PROPS = {"volume": "volume", "seek": "time-pos", "sub_scale": "sub-scale", "sub_delay": "sub-delay",
             "set_pause": "pause"}
-ACTIONS = set(PI_COMMANDS) | set(PI_PROPS) | {"sub", "audio"}
+ACTIONS = set(PI_COMMANDS) | set(PI_PROPS) | {"sub", "audio", "update_app"}
 
 
 def control(tv_id, action, value=None):
     if action not in ACTIONS:
         raise ValueError("Onbekende opdracht")
     if tv_id == PI:
+        if action == "update_app":
+            raise ValueError("De Pi werkt zichzelf bij via Nu bijwerken")
         if action in PI_COMMANDS:
             player.command(PI_COMMANDS[action])
         elif action in PI_PROPS:
