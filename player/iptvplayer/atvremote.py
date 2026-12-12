@@ -286,5 +286,83 @@ def launch_app(host):
     return _session(host, lambda c, _on: (_launch(c, APP_LINK), time.sleep(0.5), True)[-1])
 
 
+# ---------------- tv's zoeken (mDNS) ----------------
+
+def _dns_name(buf, i):
+    """DNS-naam lezen (met compressie). Geeft (naam, positie na de naam)."""
+    labels, jumped, end = [], False, None
+    for _ in range(60):
+        n = buf[i]
+        if n == 0:
+            i += 1
+            break
+        if n & 0xC0 == 0xC0:
+            if not jumped:
+                end = i + 2
+            i = ((n & 0x3F) << 8) | buf[i + 1]
+            jumped = True
+            continue
+        labels.append(buf[i + 1:i + 1 + n].decode("utf-8", "replace"))
+        i += 1 + n
+    return ".".join(labels), (end if jumped else i)
+
+
+def parse_mdns(buf):
+    """Namen van Android-tv's uit een mDNS-antwoord (PTR-records van _androidtvremote2._tcp)."""
+    names = []
+    try:
+        qd, an, ns, ar = (int.from_bytes(buf[4 + 2 * k:6 + 2 * k], "big") for k in range(4))
+        i = 12
+        for _ in range(qd):
+            _, i = _dns_name(buf, i)
+            i += 4
+        for _ in range(an + ns + ar):
+            name, i = _dns_name(buf, i)
+            rtype = int.from_bytes(buf[i:i + 2], "big")
+            rdlen = int.from_bytes(buf[i + 8:i + 10], "big")
+            rdata_at = i + 10
+            if rtype == 12 and name.startswith("_androidtvremote2"):
+                target, _ = _dns_name(buf, rdata_at)
+                names.append(target.split("._androidtvremote2")[0])
+            i = rdata_at + rdlen
+    except (IndexError, ValueError):
+        pass
+    return names
+
+
+def discover(timeout=2.5):
+    """Android-tv's in het netwerk zoeken: [(ip, naam)]."""
+    q = bytearray(12)
+    q[5] = 1                                            # 1 vraag
+    for part in ("_androidtvremote2", "_tcp", "local"):
+        q += bytes([len(part)]) + part.encode()
+    q += b"\0" + (12).to_bytes(2, "big") + (0x8001).to_bytes(2, "big")   # PTR, antwoord rechtstreeks
+    found = {}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+        s.settimeout(0.3)
+        end = time.time() + timeout
+        s.sendto(bytes(q), ("224.0.0.251", 5353))
+        while time.time() < end:
+            try:
+                data, (ip, _port) = s.recvfrom(9000)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            for name in parse_mdns(data) or [""]:
+                if name or ip not in found:
+                    found[ip] = name
+    return [(ip, name) for ip, name in found.items()]
+
+
+def reachable(host, port=REMOTE_PORT, timeout=2.0):
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 def is_paired():
     return CERT.exists()

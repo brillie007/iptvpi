@@ -57,6 +57,44 @@ def _arp_mac(ip):
     return None
 
 
+def _arp_ip(mac):
+    try:
+        with open("/proc/net/arp") as f:
+            for line in f.read().splitlines()[1:]:
+                parts = line.split()
+                if len(parts) >= 4 and parts[3].lower() == (mac or "").lower():
+                    return parts[0]
+    except OSError:
+        pass
+    return None
+
+
+def _atv_host(tv_id):
+    """Huidig IP-adres van een Android-tv; zoekt opnieuw (ARP, mDNS) als het oude niet meer werkt."""
+    state = config.load_state()
+    tv = _tvs(state).get(tv_id) or {}
+    ip = tv.get("ip")
+    if ip and atvremote.reachable(ip):
+        return ip
+    new = None
+    arp = _arp_ip(tv.get("mac"))
+    if arp and arp != ip and atvremote.reachable(arp):
+        new = arp
+    if not new:
+        found = [(fip, n) for fip, n in atvremote.discover() if fip != ip]
+        named = [fip for fip, n in found if n and n == tv.get("atv_name")]
+        if named:
+            new = named[0]
+        elif len(found) == 1:
+            new = found[0][0]
+    if new:
+        state = config.load_state()
+        _tvs(state)[tv_id]["ip"] = new
+        config.save_state(state)
+        return new
+    return ip
+
+
 def hello(tv_id, name="", model="", version="", kind="android", ip=None):
     """Aanmelden van een Android-tv; geeft zijn naam en instellingen terug."""
     tv_id = str(tv_id)[:64]
@@ -154,11 +192,15 @@ def list_tvs():
             status = dict(rt.get("status") or {}) if online else {"playing": False}
             if status.get("playing") and status.get("kind") == "live" and status.get("item_id"):
                 status["epg"] = catalog.item_epg(status["item_id"])[:2]
+        if status.get("playing") and status.get("kind") == "live" and status.get("item_id"):
+            it = catalog.get_item(status["item_id"])
+            status["archive_days"] = int(((it or {}).get("extra") or {}).get("archive") or 0)
         out.append({"id": tv_id, "name": tv.get("name") or tv_id, "type": tv.get("type", "android"),
                     "standby": bool(online and rt.get("screen_off")),
                     "can_power": tv.get("type", "android") in ("pi", "android") if tv_id != PI else True,
                     "wol": bool(tv.get("mac")),
                     "atv_paired": bool(tv.get("atv_paired")),
+                    "ip": tv.get("ip") if tv_id != PI else None,
                     "model": tv.get("model"), "online": online, "status": status,
                     "app_version": PI_VERSION if tv_id == PI else tv.get("app_version"),
                     "update": tv_id != PI and _older(tv.get("app_version"), PI_VERSION),
@@ -196,8 +238,9 @@ def stream_info(item_id, episode=None):
     key = f"{it['id']}#{episode['id']}" if isinstance(episode, dict) and episode.get("id") else it["id"]
     return {"url": st["url"], "title": title, "user_agent": st.get("user_agent"),
             "headers": st.get("headers") or {}, "subtitles": st.get("subtitles") or [],
-            "item_id": it["id"], "kind": it["kind"], "episode": episode,
-            "resume": catalog.get_progress(key) if it["kind"] != "live" else 0,
+            "item_id": it["id"], "kind": "archive" if isinstance(episode, dict) and episode.get("archive") else it["kind"],
+            "episode": episode,
+            "resume": catalog.get_progress(key) if it["kind"] != "live" or (isinstance(episode, dict) and episode.get("archive")) else 0,
             "number": it.get("number"), "logo": it.get("logo")}
 
 
@@ -369,7 +412,7 @@ def power(tv_id, on):
             if on and tv.get("mac"):
                 _wol(tv["mac"], tv.get("ip"))
             try:
-                atvremote.power(tv["ip"], on)
+                atvremote.power(_atv_host(tv_id), on)
                 with _lock:
                     _rt(tv_id)["screen_off"] = not on
                 return {"ok": True, "message": f"{tv['name']} gaat {'aan en start IPTVPi' if on else 'uit'}"}
@@ -403,11 +446,16 @@ def atv_pair(tv_id, step, code=None):
     if not tv.get("ip"):
         raise ValueError("Het adres van de tv is nog onbekend; open IPTVPi even op de tv")
     if step == "start":
-        atvremote.pair_start(tv_id, tv["ip"])
+        atvremote.pair_start(tv_id, _atv_host(tv_id))
         return {"ok": True, "message": "Er staat nu een code op de tv"}
     atvremote.pair_finish(tv_id, code)
     state = config.load_state()
-    _tvs(state)[tv_id]["atv_paired"] = True
+    t = _tvs(state)[tv_id]
+    t["atv_paired"] = True
+    try:   # naam onthouden waarmee de tv zich in het netwerk meldt (om hem later terug te vinden)
+        t["atv_name"] = next((n for fip, n in atvremote.discover(1.5) if fip == t.get("ip") and n), t.get("atv_name"))
+    except OSError:
+        pass
     config.save_state(state)
     return {"ok": True, "message": f"{tv['name']} is gekoppeld: aan/uit werkt nu via het netwerk"}
 
