@@ -1,9 +1,9 @@
-/* IPTVPi pc-bediening: bladeren door films, series en zenders en ze op de tv afspelen. */
+/* IPTVPi bediening (pc en telefoon): bladeren, afspelen op een of alle tv's, elke tv apart bedienen en instellen. */
 "use strict";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const PAGE = 120;
-const S = { country: "", kind: "movie", cat: null, q: "", items: [], offset: 0, done: false, loading: false, cats: [], playing: null };
+const S = { country: "", kind: "movie", cat: null, q: "", items: [], offset: 0, done: false, loading: false, cats: [], tvs: [], target: "pi", update: null, updKey: "" };
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {
@@ -116,17 +116,51 @@ function render(rows) {
   }).join(""));
 }
 
+/* ---------- tv's ---------- */
+const tvById = (id) => S.tvs.find((t) => t.id === id);
+function targetName() {
+  if (S.target === "all") return "alle tv's";
+  return tvById(S.target)?.name || "tv";
+}
+function targetOptions() {
+  const on = S.tvs.filter((t) => t.online);
+  return S.tvs.map((t) => `<option value="${esc(t.id)}" ${S.target === t.id ? "selected" : ""}>${esc(t.name)}${t.online ? "" : " (uit)"}</option>`).join("") +
+    (on.length > 1 ? `<option value="all" ${S.target === "all" ? "selected" : ""}>Alle tv's tegelijk</option>` : "");
+}
+function setTarget(v) {
+  S.target = v;
+  try { localStorage.setItem("target", v); } catch { /* geen opslag */ }
+  renderTargets();
+}
+function renderTargets() {
+  if (S.target !== "all" && !tvById(S.target) && S.tvs.length) S.target = S.tvs[0].id;
+  const html = targetOptions();
+  document.querySelectorAll(".tsel").forEach((sel) => {
+    if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+    sel.value = S.target;
+  });
+  document.querySelectorAll(".tname").forEach((el) => { el.textContent = targetName(); });
+}
+document.addEventListener("change", (e) => { if (e.target.classList.contains("tsel")) setTarget(e.target.value); });
+
 /* ---------- detail ---------- */
-function openModal(html) { $("#mbox").innerHTML = `<button class="close" title="Sluiten">✕</button>` + html; $("#modal").classList.remove("hidden"); }
+function openModal(html) { $("#mbox").innerHTML = `<button class="close" title="Sluiten">✕</button>` + html; $("#modal").classList.remove("hidden"); renderTargets(); }
 function closeModal() { $("#modal").classList.add("hidden"); $("#mbox").innerHTML = ""; $("#mbox").style.backgroundImage = ""; }
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.classList.contains("close")) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
 async function play(item, episode, resume = true) {
-  toast(`Starten op de tv: ${item.name}${episode ? " – " + (episode.name || "") : ""}`);
-  try { await api("/api/play", { item_id: item.id, episode: episode || null, resume }); closeModal(); pollPlayer(); }
-  catch (e) { toast(`Afspelen mislukt: ${e.message}`, 5000); }
+  const label = `${item.name}${episode ? " – " + (episode.name || "") : ""}`;
+  toast(`Starten op ${targetName()}: ${label}`);
+  try {
+    const r = await api("/api/tvs/play", { targets: S.target === "all" ? "all" : [S.target], item_id: item.id, episode: episode || null, resume });
+    closeModal();
+    toast(`▶ ${label} — op ${r.started.join(", ")}${r.problems.length ? ` (niet op: ${r.problems.join("; ")})` : ""}`, r.problems.length ? 6000 : 3000);
+    setTimeout(pollTvs, 800);
+  } catch (e) { toast(`Afspelen mislukt: ${e.message}`, 6000); }
 }
+
+const targetPicker = () => `<label class="tpick">op <select class="tsel"></select></label>`;
 
 /* Afspelen op deze pc: de Pi geeft het stream-adres, Windows opent het lijstje in VLC */
 async function pcPlay(item, episode) {
@@ -179,7 +213,10 @@ async function openMovie(item) {
     <div><h2>${esc(info.name)}</h2>${detailHtml(d)}
     <div class="acts">
       ${info.resume > 60 ? `<button class="play" id="m-resume">▶ Verder kijken (${mmss(info.resume)})</button><button id="m-start">⟲ Vanaf het begin</button>`
-                         : `<button class="play" id="m-start">▶ Afspelen op tv</button>`}
+                         : `<button class="play" id="m-start">▶ Afspelen</button>`}
+      ${targetPicker()}
+    </div>
+    <div class="acts">
       <button id="m-pc">💻 Afspelen op pc</button>
       <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button>
     </div></div>`);
@@ -208,7 +245,8 @@ async function openSeries(item) {
       <div style="flex:1;min-width:0"><h2>${esc(info.name)}</h2>${detailHtml(d)}
       <div class="seasons">${info.seasons.map((s, i) => `<button data-s="${i}" class="${i === si ? "on" : ""}">${esc(s.name)}</button>`).join("")}
         <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button></div>
-      <div>${season.episodes.map((e, i) => `<div class="ep" data-e="${i}"><span class="n">${esc(e.num ?? "")}</span><span>${esc(e.name)}</span><span class="d">${esc(e.duration || "")}</span><button class="pcbtn" data-pc="${i}" title="Afspelen op deze pc (VLC)">💻</button><span>▶ tv</span></div>`).join("")}</div></div>`);
+      <div class="acts">Afspelen ${targetPicker()}</div>
+      <div>${season.episodes.map((e, i) => `<div class="ep" data-e="${i}"><span class="n">${esc(e.num ?? "")}</span><span>${esc(e.name)}</span><span class="d">${esc(e.duration || "")}</span><button class="pcbtn" data-pc="${i}" title="Afspelen op deze pc (VLC)">💻</button><span class="epplay">▶</span></div>`).join("")}</div></div>`);
     backdrop(d);
     $("#mbox").querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => show(+b.dataset.s)));
     $("#mbox").querySelectorAll("[data-e]").forEach((r) => r.addEventListener("click", (ev) => {
@@ -240,6 +278,7 @@ $("#views").addEventListener("click", async (e) => {
   $("#more").classList.toggle("hidden", now);
   $("#cats").classList.toggle("hidden", now);
   $(".catlabel").classList.toggle("hidden", now);
+  if (now) $("#filters").classList.add("hidden");
   $("header").classList.toggle("hidden", now);
   if (now) { renderNow(true); return; }
   await loadCats(); loadItems(true);
@@ -260,189 +299,277 @@ $("main").addEventListener("scroll", () => {
   if (m.scrollTop + m.clientHeight > m.scrollHeight - 600) loadItems(false);
 });
 
-/* ---------- nu bezig ---------- */
+/* ---------- status van alle tv's ---------- */
+const LANGS = [["nl", "Nederlands"], ["en", "Engels"], ["de", "Duits"], ["fr", "Frans"], ["es", "Spaans"], ["tr", "Turks"], ["ar", "Arabisch"], ["pl", "Pools"]];
 function trackLabel(t) { return [t.lang, t.title].filter(Boolean).join(" – ") || `Spoor ${t.id}`; }
+const trackVal = (v) => (v === "" || v == null ? null : /^\d+$/.test(v) ? +v : v);
+const playingTvs = () => S.tvs.filter((t) => t.online && t.status?.playing);
+
+async function ctl(tvId, action, value) {
+  try { await api("/api/tvs/control", { id: tvId, action, value }); }
+  catch (e) { toast(e.message); }
+  setTimeout(pollTvs, tvId === "pi" ? 150 : 700);
+}
+
+let pollTimer;
+async function pollTvs() {
+  clearTimeout(pollTimer);
+  try {
+    S.tvs = await api("/api/tvs");
+    renderTargets();
+    renderFooter();
+    $("#nowdot").classList.toggle("hidden", !playingTvs().length);
+    if (S.kind === "now") renderNow();
+    const err = S.tvs.find((t) => t.status?.error)?.status.error;
+    if (err && err !== S.lastErr) toast(err, 5000);
+    S.lastErr = err;
+  } catch { /* stil */ }
+  pollTimer = setTimeout(pollTvs, document.hidden ? 10000 : 2000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollTvs(); });
+
+/* Balk onderaan: de gekozen tv als die speelt, anders de eerste tv die speelt */
+function footerTv() {
+  const sel = tvById(S.target);
+  if (sel?.online && sel.status?.playing) return sel;
+  return playingTvs()[0];
+}
 function fillTracks(sel, type, tracks, noneLabel) {
   const list = tracks.filter((t) => t.type === type);
   const cur = list.find((t) => t.selected);
   const html = (noneLabel ? `<option value="">${noneLabel}</option>` : "") +
-    list.map((t) => `<option value="${t.id}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("");
+    list.map((t) => `<option value="${esc(t.id)}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("");
   if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
-  if (!cur && noneLabel) sel.value = "";
+  if (document.activeElement !== sel) sel.value = cur ? String(cur.id) : "";
   sel.classList.toggle("hidden", !list.length);
 }
-let pollTimer;
-async function pollPlayer() {
-  clearTimeout(pollTimer);
-  try {
-    const st = await api("/api/player");
-    S.playing = st;
-    $("#np").classList.toggle("hidden", !st.playing);
-    if (st.playing) {
-      $("#nptext").textContent = (st.paused ? "⏸ " : "") + st.title;
-      $("#nptime").textContent = st.duration ? `${mmss(st.position)} / ${mmss(st.duration)}` : "";
-      const live = st.kind ? st.kind === "live" : !st.duration;
-      document.querySelectorAll("#np .liveonly").forEach((b) => b.classList.toggle("hidden", !live));
-      document.querySelectorAll('#np [data-cmd^="seek"]').forEach((b) => b.classList.toggle("hidden", live));
-      fillTracks($("#subsel"), "sub", st.tracks || [], "Ondertitels uit");
-      fillTracks($("#audsel"), "audio", st.tracks || [], "");
-    }
-    $("#nowdot").classList.toggle("hidden", !st.playing);
-    if (S.kind === "now") renderNow();
-    if (st.error) toast(st.error, 5000);
-  } catch { /* stil */ }
-  pollTimer = setTimeout(pollPlayer, document.hidden ? 10000 : 2000);
+function renderFooter() {
+  const tv = footerTv();
+  $("#np").classList.toggle("hidden", !tv);
+  if (!tv) return;
+  const st = tv.status;
+  S.footerTv = tv.id;
+  const multi = S.tvs.length > 1;
+  $("#nptext").textContent = (multi ? tv.name + ": " : "") + (st.paused ? "⏸ " : "") + (st.title || "");
+  $("#nptime").textContent = st.duration ? `${mmss(st.position)} / ${mmss(st.duration)}` : "";
+  const live = st.kind ? st.kind === "live" : !st.duration;
+  document.querySelectorAll("#np .liveonly").forEach((b) => b.classList.toggle("hidden", !live));
+  document.querySelectorAll('#np [data-cmd^="seek"]').forEach((b) => b.classList.toggle("hidden", live));
+  fillTracks($("#subsel"), "sub", st.tracks || [], "Ondertitels uit");
+  fillTracks($("#audsel"), "audio", st.tracks || [], "");
 }
-$("#np").addEventListener("click", async (e) => {
-  const b = e.target.closest("button[data-cmd]"); if (!b) return;
-  await api("/api/player/command", { command: b.dataset.cmd }).catch((err) => toast(err.message));
-  pollPlayer();
+$("#np").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-cmd]"); if (!b || !S.footerTv) return;
+  ctl(S.footerTv, b.dataset.cmd);
 });
-$("#subsel").addEventListener("change", (e) => api("/api/player/track", { type: "sub", id: e.target.value ? +e.target.value : null }));
-$("#audsel").addEventListener("change", (e) => api("/api/player/track", { type: "audio", id: +e.target.value }));
+$("#subsel").addEventListener("change", (e) => S.footerTv && ctl(S.footerTv, "sub", trackVal(e.target.value)));
+$("#audsel").addEventListener("change", (e) => S.footerTv && ctl(S.footerTv, "audio", trackVal(e.target.value)));
+$(".nptitle").addEventListener("click", () => $('#views [data-kind="now"]').click());
 
-/* ---------- nu bezig ---------- */
-const LANGS = [["nl", "Nederlands"], ["en", "Engels"], ["de", "Duits"], ["fr", "Frans"], ["es", "Spaans"], ["tr", "Turks"], ["ar", "Arabisch"], ["pl", "Pools"]];
+/* ---------- nu bezig: een kaart per tv ---------- */
+const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
-async function setProp(prop, value) { await api("/api/player/set", { prop, value }).catch((e) => toast(e.message)); pollPlayer(); }
 
-async function renderNow(force) {
-  const st = S.playing || {};
-  // Alleen opnieuw opbouwen als er iets anders speelt; anders alleen de bewegende delen bijwerken
-  const key = st.playing ? `${st.item_id}|${st.title}|${(st.tracks || []).map((t) => t.id + t.type).join()}` : `none|${st.last?.item_id}`;
-  if (force || key !== nowKey) {
+function renderNow(force) {
+  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.status?.playing, t.status?.item_id, t.status?.title,
+    (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
+  const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
+    ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
+  if ((force || key !== nowKey) && !(editing && !force)) {
     nowKey = key;
-    $("#nowview").innerHTML = st.playing ? nowPlayingHtml(st) : nothingHtml(st);
-    if (!S.settings) S.settings = await api("/api/remote/settings").catch(() => ({}));
-    $("#nowview").insertAdjacentHTML("beforeend", settingsHtml(S.settings || {}));
-    $("#nowview").insertAdjacentHTML("beforeend", updateHtml(await api("/api/update").catch(() => ({}))));
-    bindNow(st);
+    const multiPlaying = playingTvs().length > 1;
+    $("#nowview").innerHTML =
+      (multiPlaying ? `<div class="allbar"><span class="muted">${playingTvs().length} tv's spelen iets af</span><button data-all="pause">⏸ Alles pauzeren</button><button data-all="stop" class="stop">■ Alles stoppen</button></div>` : "") +
+      S.tvs.map(tvCardHtml).join("") +
+      `<p class="muted hint">Nog een tv toevoegen? Installeer de IPTVPi-app op een Android-tv (Downloader → <b>${esc(location.host)}/apk</b>), open hem en koppel met dezelfde sleutel. Hij verschijnt dan hier.</p>` +
+      updateHtml(S.update);
   }
-  if (st.playing) updateNow(st);
+  S.tvs.forEach(updateCard);
 }
 
-function nothingHtml(st) {
-  const l = st.last;
-  return `<div class="npcard"><div class="body"><h2>Er speelt nu niets</h2>
-    <p class="muted">Kies een film, serie of zender, of ga verder met wat je het laatst keek.</p>
-    ${l ? `<div class="ctrls"><button class="big" id="np-resume">▶ Verder met ${esc(l.title)}</button></div>` : ""}</div></div>`;
+function tvCardHtml(tv) {
+  const st = tv.status || {};
+  const o = OPEN[tv.id] || {};
+  const head = `<div class="tvhead"><span class="dot ${tv.online ? (st.playing ? "" : "idle") : "off"}"></span>
+      <b class="tvname">${esc(tv.name)}</b><span class="muted">${tv.type === "pi" ? "Raspberry Pi" : esc(tv.model || "Android-tv")}${tv.online ? "" : " · uit / app niet open"}</span>
+      <span class="grow"></span>
+      <button data-act="rename" title="Naam wijzigen">✎</button>
+      <button data-act="settings" class="${o.settings ? "on" : ""}" title="Instellingen voor deze tv">⚙ Instellingen</button>
+      ${tv.type !== "pi" && !tv.online ? `<button data-act="forget" title="Uit de lijst halen">🗑</button>` : ""}</div>`;
+  let body;
+  if (st.playing) {
+    const live = st.kind === "live";
+    const art = st.logo ? `style="background-image:url('${esc(st.logo).replace(/'/g, "%27")}')"` : "";
+    body = `<div class="npcard"><div class="art ${live ? "live" : ""}" ${art}>${st.logo ? "" : live ? "📺" : "🎬"}</div>
+      <div class="body"><div class="muted">${live ? "Live tv" : st.kind === "series" ? "Serie" : "Film"}</div>
+        <h2>${esc(st.title)}</h2>
+        <div class="np-epg"></div>
+        ${live ? `<div class="muted np-buf"></div>` : `<div class="prog" data-act="seekbar"><div></div></div><div class="times"><span class="np-pos"></span><span class="np-dur"></span></div>`}
+        <div class="ctrls">
+          ${live ? "" : `<button data-c="seek_back">⟲ 10 s</button>`}
+          <button class="big np-pause" data-act="pause">⏸ Pauze</button>
+          ${live ? "" : `<button data-c="seek_fwd">30 s ⟳</button>`}
+          ${live ? `<button data-c="zap_prev">▲ Vorige</button><button data-c="zap_next">▼ Volgende</button>` : ""}
+          <button data-c="stop" class="stop">■ Stop</button>
+          <button data-act="audio" class="${o.audio ? "on" : ""}">🔊 Geluid & ondertitels</button>
+          <button data-act="pc" class="pconly">💻 Ook op pc</button>
+        </div>
+      </div></div>
+      ${o.audio ? audioHtml(st) : ""}`;
+  } else if (!tv.online) {
+    body = `<div class="idlebox muted">Deze tv staat uit of de IPTVPi-app is niet geopend. Open de app op de tv om hem te bedienen.</div>`;
+  } else {
+    const l = tv.type === "pi" ? st.last : null;
+    body = `<div class="idlebox"><span class="muted">Er speelt niets.</span>
+      ${l ? `<button class="play" data-act="resume">▶ Verder met ${esc(l.title)}</button>` : ""}
+      <button data-act="target">Kies als tv om op af te spelen</button></div>`;
+  }
+  return `<section class="tvcard ${tv.online ? "" : "offline"}" data-tv="${esc(tv.id)}">${head}${body}${o.settings ? settingsHtml(tv) : ""}</section>`;
 }
 
-function nowPlayingHtml(st) {
-  const live = st.kind === "live";
-  const art = st.logo ? `style="background-image:url('${esc(st.logo).replace(/'/g, "%27")}')"` : "";
+function audioHtml(st) {
   const subs = (st.tracks || []).filter((t) => t.type === "sub");
   const auds = (st.tracks || []).filter((t) => t.type === "audio");
-  return `<div class="npcard"><div class="art ${live ? "live" : ""}" ${art}>${st.logo ? "" : live ? "📺" : "🎬"}</div>
-    <div class="body"><div class="muted">${live ? "Live tv" : st.kind === "series" ? "Serie" : "Film"}</div>
-      <h2>${esc(st.title)}</h2>
-      <div id="np-epg"></div>
-      ${live ? `<div class="muted" id="np-buf"></div>` : `<div class="prog" id="np-prog"><div></div></div><div class="times"><span id="np-pos"></span><span id="np-dur"></span></div>`}
-      <div class="ctrls">
-        ${live ? "" : `<button data-c="seek_back">⟲ 10 s</button>`}
-        <button class="big" id="np-pause">⏸ Pauze</button>
-        ${live ? "" : `<button data-c="seek_fwd">30 s ⟳</button>`}
-        ${live ? `<button data-c="zap_prev">▲ Vorige zender</button><button data-c="zap_next">▼ Volgende zender</button>` : ""}
-        <button data-c="stop" class="stop">■ Stoppen</button>
-        <button id="np-pc">💻 Ook op pc kijken</button>
-      </div>
-    </div></div>
-    <div class="section"><h3>Geluid en ondertitels</h3><div class="grid2">
-      <label>Volume</label><div class="inline"><input type="range" id="np-vol" min="0" max="150" step="5"><span id="np-volv"></span><button data-c="mute">🔇 Dempen</button></div>
-      <label>Ondertitels</label><div class="inline"><select id="np-sub"><option value="">Uit</option>${subs.map((t) => `<option value="${t.id}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("")}</select>
-        ${subs.length ? "" : '<span class="muted">Deze uitzending heeft geen ondertitels</span>'}</div>
-      <label>Ondertitelgrootte</label><div class="inline"><button id="np-szmin">A−</button><span id="np-szv"></span><button id="np-szplus">A+</button></div>
-      <label>Ondertitels loopt voor/achter</label><div class="inline"><button id="np-dlmin">− 0,5 s</button><span id="np-dlv"></span><button id="np-dlplus">+ 0,5 s</button><button id="np-dl0">Reset</button></div>
-      <label>Audiospoor</label><div class="inline"><select id="np-aud">${auds.map((t) => `<option value="${t.id}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("") || "<option>Standaard</option>"}</select></div>
-    </div></div>`;
+  return `<div class="panel"><div class="grid2">
+    <label>Volume</label><div class="inline"><input type="range" class="np-vol" min="0" max="${st.sub_delay != null ? 150 : 100}" step="5"><span class="np-volv"></span><button data-c="mute">🔇 Dempen</button></div>
+    <label>Ondertitels</label><div class="inline"><select class="np-sub"><option value="">Uit</option>${subs.map((t) => `<option value="${esc(t.id)}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("")}</select>
+      ${subs.length ? "" : '<span class="muted">Geen ondertitels bij deze uitzending</span>'}</div>
+    <label>Ondertitelgrootte</label><div class="inline"><button data-act="szmin">A−</button><span class="np-szv"></span><button data-act="szplus">A+</button></div>
+    ${st.sub_delay != null ? `<label>Ondertitels loopt voor/achter</label><div class="inline"><button data-act="dlmin">− 0,5 s</button><span class="np-dlv"></span><button data-act="dlplus">+ 0,5 s</button><button data-act="dl0">Reset</button></div>` : ""}
+    <label>Audiospoor</label><div class="inline"><select class="np-aud">${auds.map((t) => `<option value="${esc(t.id)}" ${t.selected ? "selected" : ""}>${esc(trackLabel(t))}</option>`).join("") || "<option>Standaard</option>"}</select></div>
+  </div></div>`;
+}
+
+function settingsHtml(tv) {
+  const cfg = tv.settings || {};
+  const opt = (sel) => LANGS.map(([c, n]) => `<option value="${c}" ${sel === c ? "selected" : ""}>${n}</option>`).join("");
+  const sl = cfg.subtitle_languages || ["nl", "en"], al = cfg.audio_languages || ["nl", "en"];
+  return `<div class="panel"><h3>Instellingen voor ${esc(tv.name)}</h3><div class="grid2">
+    <label>Ondertitels</label><div class="inline"><label class="inline plain"><input type="checkbox" class="set-subon" ${cfg.subtitles_enabled !== false ? "checked" : ""}> Automatisch aanzetten als ze er zijn</label></div>
+    <label>Voorkeurstaal ondertitels</label><div class="inline"><select class="set-sl1">${opt(sl[0])}</select> daarna <select class="set-sl2">${opt(sl[1])}</select></div>
+    <label>Voorkeurstaal geluid</label><div class="inline"><select class="set-al1">${opt(al[0])}</select> daarna <select class="set-al2">${opt(al[1])}</select></div>
+    <label>Kleur ondertitels</label><div class="inline"><select class="set-color"><option value="wit" ${cfg.subtitle_color !== "geel" ? "selected" : ""}>Wit</option><option value="geel" ${cfg.subtitle_color === "geel" ? "selected" : ""}>Geel</option></select></div>
+    <label>Ondertitelgrootte</label><div class="inline"><input type="range" class="set-size" min="30" max="80" step="2" value="${cfg.subtitle_size || 46}"><span class="set-sizev">${cfg.subtitle_size || 46}</span></div>
+    <label></label><div class="inline"><button class="play" data-act="save">Opslaan</button><span class="muted">${tv.type === "pi" ? "Geldt vanaf de volgende film of zender." : "Wordt meteen toegepast."}</span></div>
+  </div></div>`;
 }
 
 function updateHtml(u) {
   u = u || {};
   const t = u.time ? new Date(u.time * 1000).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
-  return `<div class="section"><h3>Updates</h3><div class="grid2">
+  return `<section class="tvcard"><div class="tvhead"><b>Updates van de Pi</b></div><div class="grid2">
     <label>Status</label><div id="upd-msg">${u.requested ? "Bijwerken aangevraagd…" : esc(u.message || "Onbekend")}${t ? ` <span class="muted">(${t})</span>` : ""}</div>
-    <label></label><div class="inline"><button class="play" id="upd-now">Nu bijwerken</button><span class="muted">Stopt wat er speelt als er een nieuwe versie is.</span></div>
-  </div></div>`;
+    <label></label><div class="inline"><button class="play" id="upd-now">Nu bijwerken</button><span class="muted">Stopt wat er op de Pi speelt als er een nieuwe versie is.</span></div>
+  </div></section>`;
 }
 
-function settingsHtml(cfg) {
-  const opt = (sel) => LANGS.map(([c, n]) => `<option value="${c}" ${sel === c ? "selected" : ""}>${n}</option>`).join("");
-  const sl = cfg.subtitle_languages || ["nl", "en"], al = cfg.audio_languages || ["nl", "en"];
-  return `<div class="section"><h3>Standaardinstellingen voor alles wat je afspeelt</h3><div class="grid2">
-    <label>Ondertitels</label><div class="inline"><label class="inline" style="color:inherit"><input type="checkbox" id="set-subon" ${cfg.subtitles_enabled !== false ? "checked" : ""}> Automatisch aanzetten als ze er zijn</label></div>
-    <label>Voorkeurstaal ondertitels</label><div class="inline"><select id="set-sl1">${opt(sl[0])}</select> daarna <select id="set-sl2">${opt(sl[1])}</select></div>
-    <label>Voorkeurstaal geluid</label><div class="inline"><select id="set-al1">${opt(al[0])}</select> daarna <select id="set-al2">${opt(al[1])}</select></div>
-    <label>Kleur ondertitels</label><div class="inline"><select id="set-color"><option value="wit" ${cfg.subtitle_color !== "geel" ? "selected" : ""}>Wit</option><option value="geel" ${cfg.subtitle_color === "geel" ? "selected" : ""}>Geel</option></select></div>
-    <label>Ondertitelgrootte</label><div class="inline"><input type="range" id="set-size" min="30" max="80" step="2" value="${cfg.subtitle_size || 46}"><span id="set-sizev">${cfg.subtitle_size || 46}</span></div>
-    <label></label><div class="inline"><button class="play" id="set-save">Opslaan</button><span class="muted">Geldt vanaf de volgende film of zender.</span></div>
-  </div></div>`;
-}
-
-function bindNow(st) {
-  const v = $("#nowview");
-  v.querySelectorAll("[data-c]").forEach((b) => b.addEventListener("click", async () => {
-    await api("/api/player/command", { command: b.dataset.c }).catch((e) => toast(e.message)); pollPlayer();
-  }));
-  $("#np-resume")?.addEventListener("click", () => {
-    const l = st.last; toast(`Starten op de tv: ${l.title}`);
-    api("/api/play", { item_id: l.item_id, episode: l.episode || null, resume: true }).then(pollPlayer).catch((e) => toast(e.message, 5000));
-  });
-  $("#np-pc")?.addEventListener("click", () => pcPlay({ id: st.item_id }, st.episode));
-  $("#np-pause")?.addEventListener("click", () => setProp("pause", !S.playing?.paused));
-  $("#np-prog")?.addEventListener("click", (e) => {
-    const r = e.currentTarget.getBoundingClientRect(), d = S.playing?.duration;
-    if (d) setProp("time-pos", ((e.clientX - r.left) / r.width) * d);
-  });
-  const vol = $("#np-vol");
-  vol?.addEventListener("input", () => { $("#np-volv").textContent = vol.value + "%"; });
-  vol?.addEventListener("change", () => setProp("volume", +vol.value));
-  $("#np-sub")?.addEventListener("change", (e) => api("/api/player/track", { type: "sub", id: e.target.value ? +e.target.value : null }).then(pollPlayer));
-  $("#np-aud")?.addEventListener("change", (e) => api("/api/player/track", { type: "audio", id: +e.target.value }).then(pollPlayer));
-  const sc = () => +(S.playing?.sub_scale || 1), dl = () => +(S.playing?.sub_delay || 0);
-  $("#np-szmin")?.addEventListener("click", () => setProp("sub-scale", Math.round((sc() - 0.1) * 10) / 10));
-  $("#np-szplus")?.addEventListener("click", () => setProp("sub-scale", Math.round((sc() + 0.1) * 10) / 10));
-  $("#np-dlmin")?.addEventListener("click", () => setProp("sub-delay", dl() - 0.5));
-  $("#np-dlplus")?.addEventListener("click", () => setProp("sub-delay", dl() + 0.5));
-  $("#np-dl0")?.addEventListener("click", () => setProp("sub-delay", 0));
-  $("#upd-now")?.addEventListener("click", async () => {
-    try { const u = await api("/api/update", {}); $("#upd-msg").textContent = "Bijwerken aangevraagd…"; toast("Zoeken naar updates…"); }
-    catch (e) { toast(e.message); }
-  });
-  $("#set-size")?.addEventListener("input", (e) => { $("#set-sizev").textContent = e.target.value; });
-  $("#set-save")?.addEventListener("click", async () => {
-    const body = {
-      subtitles_enabled: $("#set-subon").checked,
-      subtitle_languages: [...new Set([$("#set-sl1").value, $("#set-sl2").value])],
-      audio_languages: [...new Set([$("#set-al1").value, $("#set-al2").value])],
-      subtitle_size: +$("#set-size").value,
-      subtitle_color: $("#set-color").value,
-    };
-    try { S.settings = await api("/api/remote/settings", body); toast("✓ Opgeslagen"); } catch (e) { toast(e.message); }
-  });
-  if (st.playing) { const vv = $("#np-vol"); if (vv && st.volume != null) vv.value = st.volume; }
-}
-
-function updateNow(st) {
-  const p = $("#np-pause");
-  if (p) p.textContent = st.paused ? "▶ Verder" : "⏸ Pauze";
-  if (st.duration && $("#np-prog")) {
-    $("#np-prog div").style.width = `${Math.min(100, (st.position / st.duration) * 100)}%`;
-    $("#np-pos").textContent = mmss(st.position);
-    $("#np-dur").textContent = `${mmss(st.duration)}  (nog ${mmss(st.duration - st.position)})`;
+function updateCard(tv) {
+  const card = $(`#nowview [data-tv="${CSS.escape(tv.id)}"]`);
+  const st = tv.status || {};
+  if (!card || !st.playing) return;
+  const q = (s) => card.querySelector(s);
+  if (q(".np-pause")) q(".np-pause").textContent = st.paused ? "▶ Verder" : "⏸ Pauze";
+  if (st.duration && q(".prog")) {
+    q(".prog div").style.width = `${Math.min(100, (st.position / st.duration) * 100)}%`;
+    q(".np-pos").textContent = mmss(st.position);
+    q(".np-dur").textContent = `${mmss(st.duration)}  (nog ${mmss(st.duration - st.position)})`;
   }
-  if ($("#np-buf")) {
+  if (q(".np-buf")) {
     const c = Math.floor(st.cache_seconds || 0);
-    $("#np-buf").textContent = st.paused ? `Gepauzeerd — ${c >= 60 ? Math.floor(c / 60) + " min" : c + " s"} bewaard` : "";
+    q(".np-buf").textContent = st.buffering ? "Bufferen…" : st.paused ? `Gepauzeerd${c ? ` — ${c >= 60 ? Math.floor(c / 60) + " min" : c + " s"} bewaard` : ""}` : "";
   }
-  if ($("#np-epg") && st.epg?.length) {
-    $("#np-epg").innerHTML = st.epg.map((e, i) => `<div class="epgnow"><span>${i ? "Straks" : "Nu"} ${new Date(e.start * 1000).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</span>${esc(e.title || "")}</div>`).join("");
+  if (q(".np-epg") && st.epg?.length) {
+    q(".np-epg").innerHTML = st.epg.map((e, i) => `<div class="epgnow"><span>${i ? "Straks" : "Nu"} ${new Date(e.start * 1000).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</span>${esc(e.title || "")}</div>`).join("");
   }
-  const vv = $("#np-vol");
-  if (vv && document.activeElement !== vv && st.volume != null) { vv.value = st.volume; $("#np-volv").textContent = Math.round(st.volume) + "%"; }
-  if ($("#np-szv")) $("#np-szv").textContent = `${(+(st.sub_scale || 1)).toFixed(1)}x`;
-  if ($("#np-dlv")) $("#np-dlv").textContent = `${(+(st.sub_delay || 0)).toFixed(1)} s`;
+  const vv = q(".np-vol");
+  if (vv && document.activeElement !== vv && st.volume != null) { vv.value = st.volume; q(".np-volv").textContent = Math.round(st.volume) + "%"; }
+  if (q(".np-szv")) q(".np-szv").textContent = `${(+(st.sub_scale || 1)).toFixed(1)}x`;
+  if (q(".np-dlv")) q(".np-dlv").textContent = `${(+(st.sub_delay || 0)).toFixed(1)} s`;
 }
+
+/* Alle knoppen in 'Nu bezig' via één luisteraar */
+$("#nowview").addEventListener("click", async (e) => {
+  const all = e.target.closest("[data-all]");
+  if (all) {
+    for (const tv of playingTvs()) {
+      await api("/api/tvs/control", all.dataset.all === "pause" ? { id: tv.id, action: "set_pause", value: true } : { id: tv.id, action: "stop" }).catch(() => {});
+    }
+    setTimeout(pollTvs, 600); return;
+  }
+  if (e.target.closest("#upd-now")) {
+    try { S.update = await api("/api/update", {}); $("#upd-msg").textContent = "Bijwerken aangevraagd…"; toast("Zoeken naar updates…"); }
+    catch (err) { toast(err.message); }
+    return;
+  }
+  const card = e.target.closest("[data-tv]"); if (!card) return;
+  const tv = tvById(card.dataset.tv); if (!tv) return;
+  const st = tv.status || {};
+  const c = e.target.closest("[data-c]");
+  if (c) { ctl(tv.id, c.dataset.c); return; }
+  const a = e.target.closest("[data-act]"); if (!a) return;
+  const o = (OPEN[tv.id] = OPEN[tv.id] || {});
+  switch (a.dataset.act) {
+    case "pause": ctl(tv.id, "set_pause", !st.paused); break;
+    case "seekbar": {
+      const r = a.getBoundingClientRect();
+      if (st.duration) ctl(tv.id, "seek", ((e.clientX - r.left) / r.width) * st.duration);
+      break;
+    }
+    case "audio": o.audio = !o.audio; renderNow(true); break;
+    case "settings": o.settings = !o.settings; renderNow(true); break;
+    case "szmin": ctl(tv.id, "sub_scale", Math.round(((+st.sub_scale || 1) - 0.1) * 10) / 10); break;
+    case "szplus": ctl(tv.id, "sub_scale", Math.round(((+st.sub_scale || 1) + 0.1) * 10) / 10); break;
+    case "dlmin": ctl(tv.id, "sub_delay", (+st.sub_delay || 0) - 0.5); break;
+    case "dlplus": ctl(tv.id, "sub_delay", (+st.sub_delay || 0) + 0.5); break;
+    case "dl0": ctl(tv.id, "sub_delay", 0); break;
+    case "pc": pcPlay({ id: st.item_id }, st.episode); break;
+    case "target": setTarget(tv.id); toast(`Afspelen gaat nu naar ${tv.name}`); break;
+    case "resume": {
+      const l = st.last; toast(`Starten op ${tv.name}: ${l.title}`);
+      api("/api/tvs/play", { targets: [tv.id], item_id: l.item_id, episode: l.episode || null, resume: true })
+        .then(() => setTimeout(pollTvs, 600)).catch((err) => toast(err.message, 5000));
+      break;
+    }
+    case "rename": {
+      const name = prompt("Nieuwe naam voor deze tv (bijv. Slaapkamer):", tv.name);
+      if (name && name.trim() && name.trim() !== tv.name) {
+        try { await api("/api/tvs/rename", { id: tv.id, name: name.trim() }); toast("✓ Naam gewijzigd"); pollTvs(); }
+        catch (err) { toast(err.message); }
+      }
+      break;
+    }
+    case "forget":
+      if (confirm(`${tv.name} uit de lijst halen? Opent de app op die tv weer, dan komt hij vanzelf terug.`)) {
+        await api("/api/tvs/forget", { id: tv.id }).catch((err) => toast(err.message)); pollTvs();
+      }
+      break;
+    case "save": {
+      const v = (s) => card.querySelector(s);
+      const body = {
+        subtitles_enabled: v(".set-subon").checked,
+        subtitle_languages: [...new Set([v(".set-sl1").value, v(".set-sl2").value])],
+        audio_languages: [...new Set([v(".set-al1").value, v(".set-al2").value])],
+        subtitle_size: +v(".set-size").value,
+        subtitle_color: v(".set-color").value,
+      };
+      try { tv.settings = await api("/api/tvs/settings", { id: tv.id, settings: body }); toast(`✓ Opgeslagen voor ${tv.name}`); }
+      catch (err) { toast(err.message); }
+      break;
+    }
+  }
+});
+$("#nowview").addEventListener("input", (e) => {
+  const card = e.target.closest("[data-tv]"); if (!card) return;
+  if (e.target.classList.contains("set-size")) card.querySelector(".set-sizev").textContent = e.target.value;
+  if (e.target.classList.contains("np-vol")) card.querySelector(".np-volv").textContent = e.target.value + "%";
+});
+$("#nowview").addEventListener("change", (e) => {
+  const card = e.target.closest("[data-tv]"); if (!card) return;
+  const id = card.dataset.tv;
+  if (e.target.classList.contains("np-vol")) ctl(id, "volume", +e.target.value);
+  if (e.target.classList.contains("np-sub")) ctl(id, "sub", trackVal(e.target.value));
+  if (e.target.classList.contains("np-aud")) ctl(id, "audio", trackVal(e.target.value));
+});
 
 /* ---------- start ---------- */
 async function start() {
@@ -450,7 +577,10 @@ async function start() {
   if (!who.paired) return showPair();
   if (new URLSearchParams(location.search).get("next") === "tv") { location.href = "/tv"; return; }
   document.title = `IPTVPi – ${who.name || ""}`;
+  try { S.target = localStorage.getItem("target") || "pi"; } catch { S.target = "pi"; }
   $("#pair").classList.add("hidden"); $("#app").classList.remove("hidden");
-  await loadCats(); loadItems(true); pollPlayer();
+  api("/api/update").then((u) => { S.update = u; S.updKey = u.message; }).catch(() => {});
+  await pollTvs();
+  await loadCats(); loadItems(true);
 }
 start();
