@@ -198,7 +198,7 @@ function updateDetail() {
     const progs = await api(`/api/epg?id=${encodeURIComponent(it.id)}`).catch(() => []);
     if (S.items[S.itemIdx] !== it) return;
     const now = Date.now() / 1000;
-    const hint = it.extra?.archive ? `<div class="archint">🕘 Terugkijken: druk op ▶ (pijl rechts)</div>` : "";
+    const hint = it.extra?.archive ? `<div class="archint">🕘 Terugkijken of vanaf het begin: druk op ▶ (pijl rechts)</div>` : "";
     el.innerHTML = `<h2>${esc(it.name)}</h2>${hint}` + (progs.length ? progs.map((p) =>
       `<div class="prog ${p.start <= now && p.stop > now ? "now" : ""}"><div class="tm">${hhmm(p.start)} – ${hhmm(p.stop)}</div>
        <div>${esc(p.title)}</div>${p.descr ? `<p>${esc(p.descr)}</p>` : ""}</div>`).join("") : `<div class="muted">Geen gidsinformatie</div>`);
