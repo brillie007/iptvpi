@@ -7,6 +7,7 @@ in de catalogus staan, binnen een venster van -3 uur tot +2 dagen.
 import gzip
 import logging
 import shutil
+import json
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -43,13 +44,15 @@ def _open(path):
     return gzip.open(path, "rb") if magic == b"\x1f\x8b" else open(path, "rb")
 
 
-def import_xmltv(url: str, wanted: set) -> int:
+def import_xmltv(url: str, wanted) -> int:
     """Importeert één XMLTV-bron. Geeft het aantal opgeslagen programma's terug."""
     tmp = DATA_DIR / "epg_download.tmp"
     _download(url, tmp)
     now = time.time()
-    lo, hi = now - WINDOW_BEFORE, now + WINDOW_AFTER
-    wanted_lower = {w.lower(): w for w in wanted}
+    hi = now + WINDOW_AFTER
+    # per zender hoe ver terug we bewaren (zenders met terugkijken: hun aantal dagen)
+    keep = wanted if isinstance(wanted, dict) else {w: WINDOW_BEFORE for w in wanted}
+    wanted_lower = {w.lower(): w for w in keep}
     batch, count, seen = [], 0, set()
     c = db.conn()
     try:
@@ -63,7 +66,7 @@ def import_xmltv(url: str, wanted: set) -> int:
                 key = wanted_lower.get(ch.lower())
                 if key:
                     start, stop = _parse_time(el.get("start")), _parse_time(el.get("stop"))
-                    if start and stop and stop > lo and start < hi:
+                    if start and stop and stop > now - keep[key] and start < hi:
                         title = el.findtext("title") or ""
                         desc = el.findtext("desc") or ""
                         batch.append((key, start, stop, title, desc[:600]))
@@ -93,8 +96,21 @@ def _flush(c, batch, seen):
     c.executemany("INSERT OR REPLACE INTO epg(epg_id,start,stop,title,descr) VALUES(?,?,?,?,?)", batch)
 
 
+def _keep_windows() -> dict:
+    """epg_id -> hoeveel seconden terug bewaren (meer voor zenders met terugkijken)."""
+    keep = {}
+    for r in db.rows("SELECT epg_id, extra FROM items WHERE kind='live' AND epg_id IS NOT NULL"):
+        days = 0
+        try:
+            days = int((json.loads(r["extra"] or "{}") or {}).get("archive") or 0)
+        except (ValueError, TypeError, AttributeError):
+            pass
+        keep[r["epg_id"]] = max(keep.get(r["epg_id"], WINDOW_BEFORE), min(days, 14) * 86400 or WINDOW_BEFORE)
+    return keep
+
+
 def refresh(urls: list) -> dict:
-    wanted = {r["epg_id"] for r in db.rows("SELECT DISTINCT epg_id FROM items WHERE kind='live' AND epg_id IS NOT NULL")}
+    wanted = _keep_windows()
     result = {}
     if not wanted:
         return result
@@ -105,9 +121,26 @@ def refresh(urls: list) -> dict:
         except Exception as e:  # noqa: BLE001 - EPG mag nooit de app laten crashen
             log.warning("EPG mislukt: %s", e)
             result[url] = f"fout: {e}"
-    db.conn().execute("DELETE FROM epg WHERE stop < ?", (int(time.time()) - WINDOW_BEFORE,))
+    now = int(time.time())
+    long_keep = [k for k, v in wanted.items() if v > WINDOW_BEFORE]
+    db.conn().execute("DELETE FROM epg WHERE stop < ?", (now - 14 * 86400,))
+    if long_keep:
+        db.conn().execute("CREATE TEMP TABLE IF NOT EXISTS epg_keep(epg_id TEXT PRIMARY KEY)")
+        db.conn().execute("DELETE FROM epg_keep")
+        db.conn().executemany("INSERT OR IGNORE INTO epg_keep VALUES(?)", [(k,) for k in long_keep])
+        db.conn().execute("DELETE FROM epg WHERE stop < ? AND epg_id NOT IN (SELECT epg_id FROM epg_keep)", (now - WINDOW_BEFORE,))
+    else:
+        db.conn().execute("DELETE FROM epg WHERE stop < ?", (now - WINDOW_BEFORE,))
     db.conn().commit()
     return result
+
+
+def past(epg_id: str, since: int):
+    """Uitgezonden (en lopende) programma's sinds 'since' (voor terugkijken)."""
+    if not epg_id:
+        return []
+    return db.rows("SELECT start, stop, title, descr FROM epg WHERE epg_id=? AND stop>? AND start<=? ORDER BY start",
+                   (epg_id, since, int(time.time())))
 
 
 def now_next(epg_id: str, limit=6):

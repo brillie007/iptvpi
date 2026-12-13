@@ -135,31 +135,63 @@ class XtreamSource(Source):
         out.update({"seasons": seasons, "plot": out.get("plot") or info.get("plot"), "cover": info.get("cover")})
         return out
 
+    def _server_offset(self):
+        """Verschil (seconden) tussen de klok van de server en UTC; voor de starttijd in het timeshift-adres."""
+        try:
+            info = (self._api() or {}).get("server_info") or {}
+            now_txt = str(info.get("time_now") or "")
+            if len(now_txt) >= 16:
+                srv = time.mktime(time.strptime(now_txt[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S")) - time.timezone
+                off = round((srv - time.time()) / 900) * 900          # op een kwartier afronden
+                if abs(off) <= 14 * 3600:
+                    return off
+        except (FetchError, ValueError, OverflowError):
+            pass
+        return None
+
     def archive_epg(self, item):
         """Programma's die terug te kijken zijn (en wat er nu speelt), oudste eerst."""
-        data = self._api("get_simple_data_table", stream_id=item["ref"]) or {}
-        rows = data.get("epg_listings") if isinstance(data, dict) else None
         days = int((item.get("extra") or {}).get("archive") or 0)
         now = time.time()
         oldest = now - max(days, 1) * 86400
+        try:
+            data = self._api("get_simple_data_table", stream_id=item["ref"]) or {}
+        except FetchError:
+            data = {}
+        rows = data.get("epg_listings") if isinstance(data, dict) else data if isinstance(data, list) else None
+        rows = [r for r in rows or [] if isinstance(r, dict)]
+        # Sommige panels vullen 'has_archive' niet in: dan alles binnen de bewaartermijn tonen
+        use_flag = any(str(r.get("has_archive", "")) == "1" for r in rows)
+        offset = None
         out = []
-        for r in rows or []:
-            try:
-                start, stop = int(r.get("start_timestamp")), int(r.get("stop_timestamp"))
-            except (TypeError, ValueError):
+        for r in rows:
+            start, stop = _ts(r.get("start_timestamp")), _ts(r.get("stop_timestamp") or r.get("end_timestamp"))
+            if start is None or stop is None:
                 continue
             playing = start <= now < stop
-            if start > now or start < oldest:
+            if start > now or stop < oldest:
                 continue
-            if not (str(r.get("has_archive", "0")) == "1" or playing):
+            if use_flag and not (str(r.get("has_archive", "0")) == "1" or playing):
                 continue
-            out.append({
-                "start": start, "stop": stop, "now": playing,
-                # starttijd zoals de server hem verwacht (in de tijdzone van de server)
-                "start_str": _server_time(r.get("start"), start),
-                "title": _b64(r.get("title")) or "Programma",
-                "descr": _b64(r.get("description")),
-            })
+            start_str = _server_time(r.get("start"), None)
+            if not start_str:
+                if offset is None:
+                    offset = self._server_offset() or 0
+                start_str = time.strftime("%Y-%m-%d:%H-%M", time.gmtime(start + offset))
+            out.append({"start": start, "stop": stop, "now": playing, "start_str": start_str,
+                        "title": _b64(r.get("title")) or "Programma", "descr": _b64(r.get("description"))})
+        if not out and item.get("epg_id"):
+            # Geen terugkijkgids van de provider: de gewone tv-gids gebruiken
+            from .. import epg
+            past = epg.past(item["epg_id"], int(oldest))
+            if past:
+                offset = self._server_offset()
+                for p in past:
+                    st = int(p["start"])
+                    ss = time.strftime("%Y-%m-%d:%H-%M", time.gmtime(st + offset)) if offset is not None \
+                        else time.strftime("%Y-%m-%d:%H-%M", time.localtime(st))
+                    out.append({"start": st, "stop": int(p["stop"]), "now": st <= now < int(p["stop"]),
+                                "start_str": ss, "title": p["title"] or "Programma", "descr": p["descr"] or ""})
         out.sort(key=lambda x: x["start"])
         return out
 
@@ -190,11 +222,18 @@ def _b64(v):
 
 
 def _server_time(start_text, ts):
-    """'2026-12-12 20:30:00' -> '2026-12-12:20-30' (zelfde tijdzone als de server); anders lokale tijd."""
+    """'2026-12-12 20:30:00' -> '2026-12-12:20-30' (zelfde tijdzone als de server)."""
     t = str(start_text or "").strip()
     if len(t) >= 16 and t[4] == "-" and t[10] in " T":
         return f"{t[:10]}:{t[11:13]}-{t[14:16]}"
-    return time.strftime("%Y-%m-%d:%H-%M", time.localtime(ts))
+    return time.strftime("%Y-%m-%d:%H-%M", time.localtime(ts)) if ts else None
+
+
+def _ts(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
 
 
 def _subtitle_urls(info: dict) -> list:
