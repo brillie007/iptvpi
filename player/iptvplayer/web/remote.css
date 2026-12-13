@@ -189,7 +189,6 @@ label.plain { color: inherit !important; }
   .npbtns { width: 100%; }
   .npbtns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .npbtns button { padding: 10px 4px; }
-  .npbtns [data-cmd=vol_up], .npbtns [data-cmd=vol_down] { display: none; }
   .npbtns select { grid-column: span 2; }
   .npbtns select { max-width: none; width: 100%; }
   #nowview { padding: 12px; }
@@ -233,3 +232,18 @@ a.btn:hover { border-color: var(--accent); }
 .dlbtn { color: var(--muted); text-decoration: none; padding: 2px 8px; border-radius: 6px; }
 .dlbtn:hover { color: var(--accent); background: #1d212a; }
 @media (max-width: 700px) { .mbox .acts a.btn { flex: 1; justify-content: center; padding: 11px 12px; } }
+
+/* volume */
+.volgrp { display: inline-flex; align-items: center; gap: 4px; }
+.np-volpct { min-width: 40px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+  .volgrp { flex: 1 1 100%; }
+  .volgrp button { flex: 1; padding: 13px 10px; font-size: 17px; }
+  .npbtns { grid-template-columns: repeat(5, 1fr); }
+}
+
+/* extra tv-gids */
+.guides { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 14px; }
+.gline { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 10px; cursor: pointer; }
+.gline input { margin-top: 4px; width: 18px; height: 18px; }
+.gline .muted, .gline .err { font-size: 13px; }

@@ -297,8 +297,18 @@ def control(tv_id, action, value=None):
         else:
             player.set_track("sub" if action == "sub" else "audio", value)
         return {"ok": True}
-    if tv_id not in _tvs(config.load_state()):
+    tv = _tvs(config.load_state()).get(tv_id)
+    if not tv:
         raise ValueError("Onbekende tv")
+    with _lock:
+        online = _online(tv_id, dict(_rt(tv_id)))
+    if not online and action in atvremote.KEYS and tv.get("atv_paired"):
+        # app niet open: volume via de netwerk-afstandsbediening
+        try:
+            atvremote.key(_atv_host(tv_id), atvremote.KEYS[action])
+            return {"ok": True}
+        except (OSError, ValueError) as e:
+            raise ValueError(f"{tv['name']} reageert niet ({e})") from e
     _send(tv_id, {"cmd": action, "value": value})
     return {"ok": True}
 

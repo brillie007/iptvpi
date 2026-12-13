@@ -15,7 +15,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import catalog, config, devices, net, portal
+from . import catalog, config, devices, epg, net, portal
 from .net import FetchError
 from .player import Player
 
@@ -172,6 +172,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(it or {}, 200 if it else 404)
                 if path == "/api/tvs":
                     return self._json(devices.list_tvs())
+                if path == "/api/guide":
+                    sett = config.load_state().get("settings") or {}
+                    g = sett.get("extra_epg") or epg.DEFAULT_GUIDES
+                    return self._json({"presets": [{"key": k, "label": v[0], "on": k in g.get("presets", [])} for k, v in epg.PRESETS.items()],
+                                       "urls": g.get("urls", []), "status": epg.guide_status,
+                                       "busy": catalog.status.get("running"), "message": catalog.status.get("message")})
                 if path == "/api/archive":
                     return self._json(catalog.archive(q.get("id", "")))
                 if path == "/api/tv/wait":
@@ -220,6 +226,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(devices.move(str(b.get("from", "")), b.get("to") or []))
                 if path == "/api/tvs/power":
                     return self._json(devices.power(str(b.get("id", "")), bool(b.get("on"))))
+                if path == "/api/guide":
+                    g = {"presets": [k for k in (b.get("presets") or []) if k in epg.PRESETS],
+                         "urls": [str(u).strip() for u in (b.get("urls") or []) if str(u).strip().startswith(("http://", "https://"))][:5]}
+                    state = config.load_state()
+                    state.setdefault("settings", {})["extra_epg"] = g
+                    state.setdefault("local_settings", {})["extra_epg"] = g
+                    config.save_state(state)
+                    threading.Thread(target=catalog.refresh_guides, daemon=True).start()
+                    return self._json({"ok": True, "message": "Gids wordt opgehaald (kan een paar minuten duren)"})
                 if path == "/api/tvs/atv_pair":
                     return self._json(devices.atv_pair(str(b.get("id", "")), str(b.get("step", "")), b.get("code")))
                 if path == "/api/tvs/forget":
