@@ -83,6 +83,7 @@ def sync_all(force=False):
     try:
         status.update(running=True, message="Bronnen bijwerken…", errors={})
         cfgs = current_source_cfgs()
+        src_hours, _ = refresh_hours()
         ids = {c["id"] for c in cfgs}
         c = db.conn()
         # Opruimen van verwijderde bronnen
@@ -96,7 +97,7 @@ def sync_all(force=False):
             sig = _signature(cfg)
             meta = db.one("SELECT * FROM sources_meta WHERE source_id=?", (cfg["id"],))
             fresh = meta and meta["signature"] == sig and meta["status"] == "ok" and \
-                time.time() - (meta["last_sync"] or 0) < config.SOURCE_REFRESH_HOURS * 3600
+                time.time() - (meta["last_sync"] or 0) < src_hours * 3600
             if fresh and not force:
                 continue
             status["message"] = f"Laden: {cfg.get('name') or cfg['id']}"
@@ -134,15 +135,50 @@ def sync_all(force=False):
         _sync_lock.release()
 
 
-_epg_last = [0.0]
+def refresh_hours():
+    """(bronnen, gids) in uren: hoe vaak de zenderlijst en de tv-gids opnieuw worden opgehaald."""
+    r = config.load_state().get("refresh") or {}
+    try:
+        src = float(r.get("sources") or config.SOURCE_REFRESH_HOURS)
+        gids = float(r.get("epg") or config.EPG_REFRESH_HOURS)
+    except (TypeError, ValueError):
+        src, gids = config.SOURCE_REFRESH_HOURS, config.EPG_REFRESH_HOURS
+    return max(1.0, min(src, 24 * 14)), max(1.0, min(gids, 24 * 7))
+
+
+def set_refresh_hours(sources=None, gids=None):
+    state = config.load_state()
+    r = state.setdefault("refresh", {})
+    if sources is not None:
+        r["sources"] = max(1, min(int(sources), 24 * 14))
+    if gids is not None:
+        r["epg"] = max(1, min(int(gids), 24 * 7))
+    config.save_state(state)
+
+
+def refresh_info():
+    src_h, epg_h = refresh_hours()
+    last = [r["last_sync"] for r in db.rows("SELECT last_sync FROM sources_meta WHERE status='ok'") if r["last_sync"]]
+    return {"sources_hours": src_h, "epg_hours": epg_h, "running": bool(status.get("running")),
+            "message": status.get("message"), "errors": status.get("errors") or {},
+            "last_sources": min(last) if last else None, "last_epg": _epg_time() or None}
+
+
+def _epg_time():
+    try:
+        return float(config.load_state().get("epg_last") or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _epg_stale():
-    return time.time() - _epg_last[0] > 6 * 3600
+    return time.time() - _epg_time() > refresh_hours()[1] * 3600
 
 
 def _epg_mark():
-    _epg_last[0] = time.time()
+    state = config.load_state()
+    state["epg_last"] = int(time.time())
+    config.save_state(state)
 
 
 def sync_async(force=False):
@@ -270,6 +306,45 @@ def items(kind=None, category=None, q=None, offset=0, limit=200, categories=None
         if r["kind"] == "live":
             r["now"] = (epg.now_next(epg.mapped_key(r["id"], r["epg_id"]), 1) or [None])[0]
     return out
+
+
+def guide_grid(frm, to, category=None, categories=None, favorites=False, q=None, cursor=0, limit=30, only_epg=True):
+    """Tv-gids-overzicht: zenders met hun programma's tussen frm en to.
+
+    Zenders zonder gidsgegevens in die periode worden overgeslagen (only_epg), daarom wordt er
+    per blok doorgezocht tot er genoeg rijen zijn; 'next' is waar het volgende blok begint."""
+    frm, to = int(frm), int(to)
+    limit = max(1, min(int(limit), 80))
+    cursor = max(0, int(cursor))
+    rows, scanned = [], 0
+    while len(rows) < limit and scanned < 3000:
+        batch = items(kind="favorites" if favorites else "live", category=category, categories=categories,
+                      q=q, offset=cursor, limit=150)
+        if not batch:
+            cursor = None
+            break
+        for i, it in enumerate(batch):
+            if it["kind"] != "live":
+                continue
+            key = epg.mapped_key(it["id"], it.get("epg_id"))
+            progs = db.rows("SELECT start, stop, title, descr FROM epg WHERE epg_id=? AND start<? AND stop>? "
+                            "ORDER BY start", (key, to, frm)) if key else []
+            if progs or not only_epg:
+                rows.append({"id": it["id"], "name": it["name"], "logo": it.get("logo"), "number": it.get("number"),
+                             "fav": it.get("fav"), "archive": int((it.get("extra") or {}).get("archive") or 0),
+                             "programs": progs})
+                if len(rows) >= limit:
+                    cursor += i + 1
+                    break
+        else:
+            cursor += len(batch)
+            scanned += len(batch)
+            if len(batch) < 150:
+                cursor = None
+                break
+            continue
+        break
+    return {"rows": rows, "next": cursor}
 
 
 def get_item(item_id: str):

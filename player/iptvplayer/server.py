@@ -167,6 +167,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(catalog.item_epg(q["id"], int(q.get("limit", 8))))
                 if path == "/api/schedules":
                     return self._json(schedule.list_all())
+                if path == "/api/schedules/log":
+                    return self._json(schedule.history())
+                if path == "/api/guidegrid":
+                    cats = [c for c in (q.get("categories") or "").split(",") if c] or None
+                    return self._json(catalog.guide_grid(
+                        int(q.get("from") or time.time()), int(q.get("to") or time.time() + 6 * 3600),
+                        category=q.get("category") or None, categories=cats, favorites=q.get("fav") == "1",
+                        q=q.get("q") or None, cursor=int(q.get("cursor") or 0), limit=int(q.get("limit") or 30),
+                        only_epg=q.get("all") != "1"))
+                if path == "/api/refresh":
+                    return self._json(catalog.refresh_info())
                 if path == "/api/series":
                     return self._json(catalog.series_info(q["id"]))
                 if path == "/api/item":
@@ -255,6 +266,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": True})
                 if path == "/api/favorite":
                     return self._json({"fav": catalog.toggle_favorite(b["item_id"])})
+                if path == "/api/refresh":
+                    if b.get("sources_hours") is not None or b.get("epg_hours") is not None:
+                        catalog.set_refresh_hours(b.get("sources_hours"), b.get("epg_hours"))
+                    if b.get("now"):
+                        catalog.sync_async(force=True)
+                        if config.PORTAL_URL:
+                            threading.Thread(target=portal.sync_once, daemon=True).start()
+                    return self._json(catalog.refresh_info())
                 if path == "/api/sync":
                     catalog.sync_async(force=bool(b.get("force", True)))
                     if config.PORTAL_URL:
@@ -395,7 +414,7 @@ class RemoteHandler(Handler):
         if method == "GET":
             if path in ("/", "/index.html", "/remote"):
                 return self._static("remote.html")
-            if path in ("/manifest.webmanifest", "/static/remote.js", "/static/remote.css", "/static/icon.svg",
+            if path in ("/manifest.webmanifest", "/static/remote.js", "/static/remote-gids.js", "/static/remote.css", "/static/icon.svg",
                         "/static/app.js", "/static/style.css"):
                 return self._static(path.rsplit("/", 1)[1])
             if path == "/tv":

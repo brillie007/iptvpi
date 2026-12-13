@@ -36,6 +36,7 @@
       <button data-kind="movie" class="on">Films</button>
       <button data-kind="series">Series</button>
       <button data-kind="live">Live tv</button>
+      <button data-kind="guide">📅 Tv-gids</button>
       <button data-kind="favorites">Favorieten</button>
     </nav>
     <div id="filters" class="hidden">
@@ -49,8 +50,10 @@
     <header>
       <input id="search" type="search" placeholder="Zoeken…">
       <span id="count" class="muted"></span>
+      <button id="side-refresh" class="hdrbtn" title="Zenderlijst en tv-gids nu opnieuw ophalen bij je provider">⟳<span class="hdrtxt"> Verversen</span></button>
     </header>
     <div id="nowview" class="hidden"></div>
+    <div id="guideview" class="hidden"></div>
     <div id="grid"></div>
     <div id="more" class="muted"></div>
   </main>
@@ -75,5 +78,6 @@
 <div id="modal" class="hidden"><div class="mbox" id="mbox"></div></div>
 <div id="toast" class="hidden"></div>
 <script src="/static/remote.js"></script>
+<script src="/static/remote-gids.js"></script>
 </body>
 </html>

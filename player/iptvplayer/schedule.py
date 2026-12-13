@@ -58,33 +58,101 @@ def remove(sid):
     return {"ok": True, "removed": before - len(state["schedules"])}
 
 
+def history():
+    """Wat er bij de laatste geplande uitzendingen gebeurd is (voor 'Nu bezig')."""
+    return list(reversed(config.load_state().get("schedule_log") or []))[:8]
+
+
+def _log(s, results):
+    with _lock:
+        state = config.load_state()
+        hist = state.setdefault("schedule_log", [])
+        hist.append({"title": s["title"], "channel": s["channel"], "start": s["start"], "time": int(time.time()),
+                     "results": results})
+        state["schedule_log"] = hist[-10:]
+        config.save_state(state)
+
+
+def _tv(tv_id):
+    return next((x for x in devices.list_tvs() if x["id"] == tv_id), None)
+
+
+def _playing_it(tv_id, item_id):
+    """Speelt deze tv echt de geplande zender (en loopt het beeld)?"""
+    tv = _tv(tv_id)
+    st = (tv or {}).get("status") or {}
+    if not tv or not tv["online"] or not st.get("playing") or st.get("item_id") != item_id or st.get("error"):
+        return False
+    if tv_id == devices.PI and not st.get("dry_run"):
+        return (st.get("position") or 0) > 0
+    return True
+
+
+def _switch(tv_id, s, tries=3):
+    """Naar de zender schakelen en controleren dat hij echt speelt; zo nodig opnieuw proberen.
+
+    Eerst stoppen en even wachten: veel providers staan maar een paar verbindingen tegelijk toe,
+    en zolang de oude stream nog openstaat weigeren ze de nieuwe."""
+    last = "speelt niet"
+    for attempt in range(tries):
+        try:
+            tv = _tv(tv_id)
+            if tv and (tv.get("status") or {}).get("playing"):
+                devices.control(tv_id, "stop")
+                time.sleep(2 + 2 * attempt)
+            devices.play([tv_id], s["item_id"], None, True)
+        except Exception as e:  # noqa: BLE001 - nooit de planner laten stoppen
+            last = str(e)
+            log.warning("Planning %s op %s (poging %d): %s", s["title"], tv_id, attempt + 1, e)
+            time.sleep(3)
+            continue
+        for _ in range(8):           # tot 16 s wachten tot het beeld loopt
+            time.sleep(2)
+            if _playing_it(tv_id, s["item_id"]):
+                return "ok"
+        st = ((_tv(tv_id) or {}).get("status") or {})
+        last = st.get("error") or "de zender startte niet"
+        log.warning("Planning %s op %s (poging %d): %s", s["title"], tv_id, attempt + 1, last)
+    return last
+
+
 def _start_on(s):
     """Op elke gekozen tv naar de zender schakelen; tv's die uit staan eerst aanzetten."""
     tvs = {t["id"]: t for t in devices.list_tvs()}
-    ready = [t for t in s["targets"] if t in tvs and tvs[t]["online"] and not tvs[t].get("standby")]
-    sleepy = [t for t in s["targets"] if t in tvs and t not in ready]
-    if ready:
+    results = {}
+    threads = []
+
+    def one(t):
+        name = tvs[t]["name"] if t in tvs else t
         try:
-            devices.play(ready, s["item_id"], None, True)
-        except ValueError as e:
-            log.warning("Planning %s: %s", s["title"], e)
-    for t in sleepy:
-        if not tvs[t].get("can_power"):
-            continue
-        try:
-            devices.power(t, True)
-        except ValueError as e:
-            log.warning("Planning: %s aanzetten mislukt: %s", t, e)
-            continue
-        for _ in range(20):          # wachten tot de app op de tv er weer is
-            time.sleep(3)
-            tv = next((x for x in devices.list_tvs() if x["id"] == t), None)
-            if tv and tv["online"]:
-                try:
-                    devices.play([t], s["item_id"], None, True)
-                except ValueError as e:
-                    log.warning("Planning %s op %s: %s", s["title"], t, e)
-                break
+            if t not in tvs:
+                results[name] = "tv bestaat niet meer"
+                return
+            if not tvs[t]["online"] or tvs[t].get("standby"):
+                if not tvs[t].get("can_power"):
+                    results[name] = "tv stond uit"
+                    return
+                devices.power(t, True)
+                for _ in range(20):          # wachten tot de app op de tv er weer is
+                    time.sleep(3)
+                    tv = _tv(t)
+                    if tv and tv["online"] and not tv.get("standby"):
+                        break
+                else:
+                    results[name] = "tv ging niet aan"
+                    return
+            results[name] = _switch(t, s)
+        except Exception as e:  # noqa: BLE001
+            results[name] = str(e)
+
+    for t in s["targets"]:
+        th = threading.Thread(target=one, args=(t,), daemon=True)
+        th.start()
+        threads.append(th)
+    for th in threads:
+        th.join(timeout=180)
+    log.info("Geplande uitzending %s: %s", s["title"], results)
+    _log(s, results)
 
 
 def _loop():

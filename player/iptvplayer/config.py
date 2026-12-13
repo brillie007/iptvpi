@@ -23,7 +23,8 @@ REMOTE_PORT = int(os.environ.get("IPTV_REMOTE_PORT", "8091"))
 MPV_BIN = os.environ.get("IPTV_MPV_BIN", "mpv")
 MPV_CONFIG_DIR = os.environ.get("IPTV_MPV_CONFIG_DIR", str(Path(__file__).resolve().parent.parent / "mpv"))
 PORTAL_POLL_SECONDS = int(os.environ.get("IPTV_PORTAL_POLL", "60"))
-SOURCE_REFRESH_HOURS = float(os.environ.get("IPTV_REFRESH_HOURS", "12"))
+SOURCE_REFRESH_HOURS = float(os.environ.get("IPTV_REFRESH_HOURS", "72"))   # zenderlijst opnieuw ophalen
+EPG_REFRESH_HOURS = float(os.environ.get("IPTV_EPG_HOURS", "8"))           # tv-gids opnieuw ophalen
 TIMEZONE = os.environ.get("IPTV_TIMEZONE", "Europe/Amsterdam")
 CONNECT_STATUS_PATH = os.environ.get("IPTV_CONNECT_STATUS", "/run/iptv-connect/status.json")
 
