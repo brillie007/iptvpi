@@ -247,3 +247,10 @@ a.btn:hover { border-color: var(--accent); }
 .gline { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 10px; cursor: pointer; }
 .gline input { margin-top: 4px; width: 18px; height: 18px; }
 .gline .muted, .gline .err { font-size: 13px; }
+
+/* gids en planning */
+.gidsbtn { margin-left: auto; }
+.chname .gidsbtn + .arcbtn { margin-left: 0; }
+.badge.plan { background: #262017; color: var(--accent); }
+.ep.arc .d button { padding: 4px 10px; margin-left: 4px; }
+.sch-del { margin-left: 8px; }
