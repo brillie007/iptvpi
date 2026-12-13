@@ -2,6 +2,10 @@
 import hashlib
 import hmac
 import json
+import urllib.error
+import urllib.request
+import re
+import html
 import logging
 import mimetypes
 import socket
@@ -11,7 +15,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import catalog, config, devices, portal
+from . import catalog, config, devices, net, portal
 from .net import FetchError
 from .player import Player
 
@@ -275,6 +279,58 @@ def remote_token():
 class RemoteHandler(Handler):
     """Serveert alleen de pc-bediening en een beperkte set API-routes, na koppelen."""
 
+    def _download(self):
+        """Film of aflevering downloaden: de Pi haalt het bestand bij de provider en geeft het door
+        met een nette bestandsnaam. Hervatten (Range) wordt doorgegeven."""
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            ep = json.loads(qs["episode"][0]) if qs.get("episode") else None
+            info = devices.stream_info((qs.get("id") or [""])[0], ep)
+        except (ValueError, KeyError) as e:
+            return self._text(f"Downloaden lukt niet: {e}", 400)
+        if info["kind"] in ("live",):
+            return self._text("Live-zenders kun je niet downloaden.", 400)
+        hdrs = {"User-Agent": info.get("user_agent") or net.DEFAULT_UA}
+        hdrs.update({k: v for k, v in (info.get("headers") or {}).items() if k.lower() != "user-agent"})
+        if self.headers.get("Range"):
+            hdrs["Range"] = self.headers["Range"]
+        try:
+            resp = urllib.request.urlopen(urllib.request.Request(info["url"], headers=hdrs), timeout=30)
+        except urllib.error.HTTPError as e:
+            return self._text(f"De provider weigert het bestand (fout {e.code}). Misschien zijn alle verbindingen van je abonnement in gebruik.", 502)
+        except OSError as e:
+            return self._text(f"De provider is niet bereikbaar: {e}", 502)
+        ext = urllib.parse.urlsplit(info["url"]).path.rsplit(".", 1)[-1].lower()
+        ext = ext if ext.isalnum() and len(ext) <= 4 else "mp4"
+        name = re.sub(r'[\\/:*?"<>|]+', " ", info.get("title") or "film").strip()[:150] or "film"
+        fname = f"{name}.{ext}"
+        ascii_name = fname.encode("ascii", "replace").decode().replace("?", "_").replace('"', "")
+        with resp:
+            self.send_response(resp.status)
+            for h in ("Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"):
+                if resp.headers.get(h):
+                    self.send_header(h, resp.headers[h])
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition",
+                             f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{urllib.parse.quote(fname)}')
+            self.end_headers()
+            try:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+                pass    # download afgebroken
+
+    def _text(self, msg, code=200):
+        body = f"<!doctype html><meta charset=utf-8><body style='font:16px sans-serif;background:#0f1115;color:#e8eaf0;padding:40px'>{html.escape(msg)}<p><a style='color:#e8a33d' href='/'>Terug</a></p>".encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _authed(self):
         c = self.headers.get("Cookie") or ""
         for part in c.split(";"):
@@ -329,6 +385,10 @@ class RemoteHandler(Handler):
                     self.end_headers()
                     return
                 return self._static("index.html")
+            if path == "/download":
+                if not self._authed():
+                    return self._json({"error": "Niet gekoppeld"}, 401)
+                return self._download()
             if path in ("/apk", "/exe", "/windows"):
                 name = "IPTVPi.apk" if path == "/apk" else "IPTVPi-Setup.exe"
                 self.send_response(302)

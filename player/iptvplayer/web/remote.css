@@ -226,3 +226,10 @@ body.desktop .pcbtn, body.desktop .pconly { display: none !important; }
 .badge.live { background: #b3261e; color: #fff; }
 .chlogo { object-fit: contain; background: #fff1; padding: 10px; }
 .ep.arc .n { min-width: 52px; color: var(--muted); }
+
+/* downloaden */
+a.btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); background: #1d212a; color: var(--text); text-decoration: none; font-size: 14px; }
+a.btn:hover { border-color: var(--accent); }
+.dlbtn { color: var(--muted); text-decoration: none; padding: 2px 8px; border-radius: 6px; }
+.dlbtn:hover { color: var(--accent); background: #1d212a; }
+@media (max-width: 700px) { .mbox .acts a.btn { flex: 1; justify-content: center; padding: 11px 12px; } }
