@@ -225,10 +225,7 @@ class PlayerActivity : Activity() {
             "seek_back" -> if (!isLive()) p.seekTo(maxOf(0L, p.currentPosition - 10_000L))
             "zap_next" -> if (isLive()) zap(1)
             "zap_prev" -> if (isLive()) zap(-1)
-            "volume" -> num(value)?.let { setVolume((it / 100.0).toFloat()) }
-            "vol_up" -> setVolume(p.volume + 0.05f)
-            "vol_down" -> setVolume(p.volume - 0.05f)
-            "mute" -> if (p.volume > 0f) { volumeBeforeMute = p.volume; setVolume(0f) } else setVolume(volumeBeforeMute)
+            "refresh" -> {}
             "sub" -> selectTrack(C.TRACK_TYPE_TEXT, value)
             "audio" -> selectTrack(C.TRACK_TYPE_AUDIO, value)
             "sub_scale" -> num(value)?.let { subScale = it.toFloat().coerceIn(0.3f, 3f); applySubtitleStyle(); showOsd("Ondertitelgrootte ${"%.1f".format(subScale)}x", 1500) }
@@ -310,7 +307,7 @@ class PlayerActivity : Activity() {
             .put("duration", if (isLive() || dur == null) JSONObject.NULL else dur)
             .put("paused", !p.playWhenReady)
             .put("buffering", p.playbackState == Player.STATE_BUFFERING)
-            .put("volume", (p.volume * 100).toInt())
+            .put("volume", Volume.percent(this))
             .put("sub_scale", subScale.toDouble())
             .put("tracks", tracksJson(p)))
     }

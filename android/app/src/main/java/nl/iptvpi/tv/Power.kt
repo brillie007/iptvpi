@@ -53,3 +53,37 @@ object Power {
         }
     }
 }
+
+/** Volume van de tv zelf (zoals de knoppen op de afstandsbediening), ook als er niets speelt. */
+object Volume {
+    private fun am(ctx: Context) = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+
+    fun handle(ctx: Context, cmd: String, value: Any?) {
+        val a = am(ctx)
+        val s = android.media.AudioManager.STREAM_MUSIC
+        val ui = android.media.AudioManager.FLAG_SHOW_UI
+        try {
+            when (cmd) {
+                "vol_up" -> a.adjustStreamVolume(s, android.media.AudioManager.ADJUST_RAISE, ui)
+                "vol_down" -> a.adjustStreamVolume(s, android.media.AudioManager.ADJUST_LOWER, ui)
+                "mute" -> a.adjustStreamVolume(s, android.media.AudioManager.ADJUST_TOGGLE_MUTE, ui)
+                "volume" -> {
+                    val pct = (value as? Number)?.toDouble() ?: value?.toString()?.toDoubleOrNull() ?: return
+                    val max = a.getStreamMaxVolume(s)
+                    a.setStreamVolume(s, Math.round(pct.coerceIn(0.0, 100.0) / 100.0 * max).toInt(), ui)
+                }
+            }
+        } catch (e: SecurityException) {
+            // sommige tv's (stille modus) staan dit niet toe
+        }
+    }
+
+    /** Volume in procenten (0-100); 0 als het geluid uit staat. */
+    fun percent(ctx: Context): Int = try {
+        val a = am(ctx)
+        val s = android.media.AudioManager.STREAM_MUSIC
+        if (a.isStreamMute(s)) 0 else Math.round(a.getStreamVolume(s) * 100.0 / a.getStreamMaxVolume(s).coerceAtLeast(1)).toInt()
+    } catch (e: Exception) {
+        -1
+    }
+}

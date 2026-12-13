@@ -102,6 +102,13 @@ object Remote {
                 if (player.get() == null) report(JSONObject().put("playing", false))
             }
             "power_on" -> app?.let { Power.on(it) }
+            "vol_up", "vol_down", "volume", "mute" -> {
+                val ctx: Context = app ?: return
+                Volume.handle(ctx, c.optString("cmd"), c.opt("value"))
+                val p = player.get()
+                if (p != null) main.postDelayed({ p.control("refresh", null) }, 300)
+                else report(JSONObject().put("playing", false).put("volume", Volume.percent(ctx)))
+            }
             else -> player.get()?.control(cmd, c.opt("value"))
         }
     }
