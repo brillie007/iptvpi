@@ -212,7 +212,9 @@ body.desktop .pcbtn, body.desktop .pconly { display: none !important; }
 .badge { font-size: 12px; padding: 3px 8px; border-radius: 10px; background: #2a2f3a; color: var(--muted); }
 
 /* terugkijken */
-.arcbtn { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-left: 4px; cursor: pointer; }
+.chname { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chname > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arcbtn { flex: none; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 13px; line-height: 1.4; cursor: pointer; }
 .arcbtn:hover { border-color: var(--accent); }
 .arclist { max-height: 52vh; overflow-y: auto; margin-top: 6px; }
 .ep.arc { align-items: flex-start; }

@@ -107,8 +107,7 @@ function render(rows) {
       const now = it.now ? `<div class="muted">${esc(it.now.title || "")}</div>` : "";
       return `<div class="card ch" data-i="${idx}">${it.number ? `<span class="num">${it.number}</span>` : ""}
         ${it.logo ? `<img src="${esc(it.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<div class="logo"></div>`}
-        <div class="info"><div>${it.fav ? '<span class="fav">★</span> ' : ""}${esc(it.name)}</div>${now}</div>
-        ${it.extra?.archive ? `<button class="arcbtn" title="Terugkijken (${it.extra.archive} ${it.extra.archive === 1 ? "dag" : "dagen"})">🕘</button>` : ""}
+        <div class="info"><div class="chname">${it.fav ? '<span class="fav">★</span> ' : ""}<span>${esc(it.name)}</span>${it.extra?.archive ? `<button class="arcbtn" title="Terugkijken (${it.extra.archive} ${it.extra.archive === 1 ? "dag" : "dagen"})">🕘</button>` : ""}</div>${now}</div>
         <button class="pcbtn" title="Afspelen op deze pc (VLC)">💻</button></div>`;
     }
     const img = it.logo ? `style="background-image:url('${esc(it.logo).replace(/'/g, "%27")}')"` : "";
