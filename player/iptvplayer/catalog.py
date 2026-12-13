@@ -349,11 +349,11 @@ def refresh_guides():
         _sync_lock.release()
 
 
-def item_epg(item_id: str):
+def item_epg(item_id: str, limit: int = 8):
     it = get_item(item_id)
     if not it:
         return []
-    rows = epg.now_next(epg.mapped_key(it["id"], it.get("epg_id")), 8)
+    rows = epg.now_next(epg.mapped_key(it["id"], it.get("epg_id")), max(1, min(int(limit), 80)))
     if not rows:
         try:
             rows = get_source(it["source_id"]).short_epg(it) or []

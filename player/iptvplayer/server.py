@@ -15,7 +15,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import catalog, config, devices, epg, net, portal
+from . import catalog, config, devices, epg, net, portal, schedule
 from .net import FetchError
 from .player import Player
 
@@ -164,7 +164,9 @@ class Handler(BaseHTTPRequestHandler):
                     keys = ("subtitles_enabled", "subtitle_languages", "subtitle_size", "subtitle_color", "audio_languages")
                     return self._json({k: st.get(k) for k in keys})
                 if path == "/api/epg":
-                    return self._json(catalog.item_epg(q["id"]))
+                    return self._json(catalog.item_epg(q["id"], int(q.get("limit", 8))))
+                if path == "/api/schedules":
+                    return self._json(schedule.list_all())
                 if path == "/api/series":
                     return self._json(catalog.series_info(q["id"]))
                 if path == "/api/item":
@@ -235,6 +237,10 @@ class Handler(BaseHTTPRequestHandler):
                     config.save_state(state)
                     threading.Thread(target=catalog.refresh_guides, daemon=True).start()
                     return self._json({"ok": True, "message": "Gids wordt opgehaald (kan een paar minuten duren)"})
+                if path == "/api/schedules":
+                    return self._json(schedule.add(b.get("item_id"), b.get("start"), b.get("stop"), b.get("title"), b.get("targets")))
+                if path == "/api/schedules/delete":
+                    return self._json(schedule.remove(str(b.get("id", ""))))
                 if path == "/api/tvs/atv_pair":
                     return self._json(devices.atv_pair(str(b.get("id", "")), str(b.get("step", "")), b.get("code")))
                 if path == "/api/tvs/forget":
@@ -441,6 +447,7 @@ def serve_remote():
 
 
 def serve():
+    schedule.start()
     if config.REMOTE_ENABLED:
         threading.Thread(target=serve_remote, daemon=True, name="remote").start()
     srv = ThreadingHTTPServer((config.LISTEN_HOST, config.LISTEN_PORT), Handler)
