@@ -448,7 +448,7 @@ const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
 
 function renderNow(force) {
-  const key = JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
+  const key = JSON.stringify(S.guide || {}) + JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
     (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
   const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
     ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
@@ -460,7 +460,7 @@ function renderNow(force) {
       S.tvs.map(tvCardHtml).join("") +
       `<p class="muted hint">Nog een tv toevoegen? Installeer de IPTVPi-app op een Android-tv (Downloader → <b>${esc(location.host)}/apk</b>), open hem en koppel met dezelfde sleutel. Hij verschijnt dan hier.` +
       (DESKTOP ? "" : ` Op een Windows-pc: <a href="/exe">download IPTVPi voor Windows</a> (speelt af zonder VLC).`) + `</p>` +
-      updateHtml(S.update);
+      updateHtml(S.update) + guideHtml(S.guide);
   }
   S.tvs.forEach(updateCard);
 }
@@ -493,6 +493,7 @@ function tvCardHtml(tv) {
           ${live ? `<button data-c="zap_prev">▲ Vorige</button><button data-c="zap_next">▼ Volgende</button>` : ""}
           ${live && st.archive_days ? `<button data-act="restart" title="Het programma dat nu loopt vanaf het begin">⟲ Begin opnieuw</button><button data-act="archive">🕘 Terugkijken</button>` : ""}
           <button data-c="stop" class="stop">■ Stop</button>
+          <span class="volgrp"><button data-c="vol_down" title="Zachter">🔉 −</button><span class="np-volpct"></span><button data-c="vol_up" title="Harder">🔊 +</button></span>
           <button data-act="audio" class="${o.audio ? "on" : ""}">🔊 Geluid & ondertitels</button>
           ${S.tvs.filter((t) => t.id !== tv.id && t.online).length ? `<button data-act="move" class="${o.move ? "on" : ""}">➜ Verder kijken op…</button>` : ""}
           <button data-act="pc" class="pconly">💻 Ook op pc</button>
@@ -504,7 +505,9 @@ function tvCardHtml(tv) {
     body = `<div class="idlebox muted">${tv.type === "windows" ? "Deze pc staat uit of de IPTVPi-app is niet geopend." : "Deze tv staat uit of de IPTVPi-app is niet geopend. Open de app op de tv om hem te bedienen."}</div>`;
   } else {
     const l = tv.type === "pi" ? st.last : null;
-    body = `<div class="idlebox"><span class="muted">Er speelt niets.</span>
+    const vol = tv.type === "android" || tv.atv_paired
+      ? `<span class="volgrp"><button data-c="vol_down" title="Zachter">🔉 −</button><span class="np-volpct">${st.volume >= 0 && st.volume != null ? st.volume + "%" : ""}</span><button data-c="vol_up" title="Harder">🔊 +</button></span>` : "";
+    body = `<div class="idlebox"><span class="muted">Er speelt niets.</span>${vol}
       ${l ? `<button class="play" data-act="resume">▶ Verder met ${esc(l.title)}</button>` : ""}
       <button data-act="target">Kies als tv om op af te spelen</button></div>`;
   }
@@ -555,6 +558,25 @@ function settingsHtml(tv) {
   </div></div>`;
 }
 
+function guideHtml(g) {
+  if (!g) return "";
+  const res = (g.status && g.status.results) || {};
+  const line = (url) => {
+    const r = res[url];
+    if (!r) return "";
+    return r.error ? `<span class="err">mislukt: ${esc(r.error)}</span>` : `<span class="muted">${r.channels} zenders gekoppeld</span>`;
+  };
+  const urlOf = { nl: "NL1", be: "BE2", de: "DE1", uk: "UK1" };
+  const presetUrl = (k) => Object.keys(res).find((u) => u.includes(`epg_ripper_${urlOf[k]}`));
+  return `<section class="tvcard" id="guidebox"><div class="tvhead"><b>📅 Extra tv-gids</b><span class="muted">gratis gidsen, automatisch gekoppeld op zendernaam</span></div>
+    <div class="guides">${g.presets.map((p) => `<label class="plain gline"><input type="checkbox" class="g-preset" value="${esc(p.key)}" ${p.on ? "checked" : ""}><span>${esc(p.label)}${presetUrl(p.key) ? "<br>" + line(presetUrl(p.key)) : ""}</span></label>`).join("")}</div>
+    <div class="grid2"><label>Eigen gids (XMLTV-link)</label><div><input type="url" class="g-url" placeholder="https://…/gids.xml.gz" value="${esc((g.urls || [])[0] || "")}" style="width:100%;max-width:520px">${(g.urls || [])[0] ? " " + line(g.urls[0]) : ""}</div>
+    <label></label><div class="inline"><button class="play" id="g-save">Opslaan en gids ophalen</button>
+      <span class="muted">${g.busy ? esc(g.message || "Bezig…") : g.status && g.status.time ? "Laatst opgehaald " + new Date(g.status.time * 1000).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "Nog niet opgehaald"}</span></div></div>
+  </section>`;
+}
+async function loadGuide() { try { S.guide = await api("/api/guide"); if (S.kind === "now") renderNow(); } catch { /* oude Pi */ } }
+
 function updateHtml(u) {
   u = u || {};
   const t = u.time ? new Date(u.time * 1000).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
@@ -582,6 +604,7 @@ function updateCard(tv) {
   if (q(".np-epg") && st.epg?.length) {
     q(".np-epg").innerHTML = st.epg.map((e, i) => `<div class="epgnow"><span>${i ? "Straks" : "Nu"} ${new Date(e.start * 1000).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</span>${esc(e.title || "")}</div>`).join("");
   }
+  if (q(".np-volpct") && st.volume != null && st.volume >= 0) q(".np-volpct").textContent = Math.round(st.volume) + "%";
   const vv = q(".np-vol");
   if (vv && document.activeElement !== vv && st.volume != null) { vv.value = st.volume; q(".np-volv").textContent = Math.round(st.volume) + "%"; }
   if (q(".np-szv")) q(".np-szv").textContent = `${(+(st.sub_scale || 1)).toFixed(1)}x`;
@@ -596,6 +619,18 @@ $("#nowview").addEventListener("click", async (e) => {
       await api("/api/tvs/control", all.dataset.all === "pause" ? { id: tv.id, action: "set_pause", value: true } : { id: tv.id, action: "stop" }).catch(() => {});
     }
     setTimeout(pollTvs, 600); return;
+  }
+  if (e.target.closest("#g-save")) {
+    const box = $("#guidebox");
+    const presets = [...box.querySelectorAll(".g-preset:checked")].map((x) => x.value);
+    const url = box.querySelector(".g-url").value.trim();
+    try {
+      const r = await api("/api/guide", { presets, urls: url ? [url] : [] });
+      toast(r.message, 6000);
+      S.guide = Object.assign({}, S.guide, { busy: true, message: "Gids ophalen…" }); renderNow(true);
+      const poll = setInterval(async () => { await loadGuide(); if (!S.guide.busy) { clearInterval(poll); renderNow(true); toast("✓ Tv-gids bijgewerkt"); } }, 4000);
+    } catch (err) { toast(err.message, 6000); }
+    return;
   }
   if (e.target.closest("#upd-now")) {
     try { S.update = await api("/api/update", {}); $("#upd-msg").textContent = "Bijwerken aangevraagd…"; toast("Zoeken naar updates…"); }
@@ -738,6 +773,7 @@ async function start() {
   if (DESKTOP) document.body.classList.add("desktop");
   $("#pair").classList.add("hidden"); $("#app").classList.remove("hidden");
   api("/api/update").then((u) => { S.update = u; S.updKey = u.message; }).catch(() => {});
+  loadGuide();
   await pollTvs();
   await loadCats(); loadItems(true);
 }
