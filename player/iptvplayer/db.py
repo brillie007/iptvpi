@@ -1,21 +1,21 @@
-"""SQLite-opslag voor catalogus, EPG, favorieten en kijkvoortgang."""
+"""SQLite-catalogus: zenders, films, series, categorieën, EPG en favorieten."""
 import sqlite3
 import threading
 
-from .config import DATA_DIR
+from .config import DB_PATH
 
 _local = threading.local()
-DB_PATH = DATA_DIR / "catalog.sqlite3"
 
 SCHEMA = """
+PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY,          -- "<bron>:<soort>:<extern id>"
     source_id TEXT NOT NULL,
     kind TEXT NOT NULL,           -- live | movie | series
-    ext_id TEXT NOT NULL,
     name TEXT NOT NULL,
+    ext_id TEXT,
     sort INTEGER DEFAULT 0,
-    loaded INTEGER DEFAULT 1      -- 0 = items nog op te halen (Stalker, lazy)
+    loaded INTEGER DEFAULT 1      -- 0 = items nog niet opgehaald (Stalker laadt per categorie)
 );
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,          -- "<bron>:<soort>:<extern id>"
@@ -38,9 +38,9 @@ CREATE TABLE IF NOT EXISTS epg (
     start INTEGER NOT NULL,
     stop INTEGER NOT NULL,
     title TEXT,
-    descr TEXT,
-    PRIMARY KEY (epg_id, start)
+    descr TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS ux_epg ON epg(epg_id, start);
 CREATE TABLE IF NOT EXISTS epg_map (      -- zender -> extra tv-gids (gekoppeld op naam)
     item_id TEXT PRIMARY KEY,
     epg_key TEXT NOT NULL
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS favorites (
     added INTEGER
 );
 CREATE TABLE IF NOT EXISTS progress (
-    key TEXT PRIMARY KEY,         -- item_id of item_id#episode_id
+    item_id TEXT PRIMARY KEY,     -- verder kijken bij films/afleveringen
     position REAL,
     duration REAL,
     updated INTEGER
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS progress (
 CREATE TABLE IF NOT EXISTS sources_meta (
     source_id TEXT PRIMARY KEY,
     signature TEXT,
-    synced INTEGER,
+    last_sync INTEGER,
     status TEXT
 );
 """
@@ -67,11 +67,8 @@ CREATE TABLE IF NOT EXISTS sources_meta (
 def conn() -> sqlite3.Connection:
     c = getattr(_local, "conn", None)
     if c is None:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        c = sqlite3.connect(DB_PATH, timeout=30)
+        c = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
         c.row_factory = sqlite3.Row
-        c.execute("PRAGMA journal_mode=WAL")
-        c.execute("PRAGMA synchronous=NORMAL")
         c.executescript(SCHEMA)
         _local.conn = c
     return c
