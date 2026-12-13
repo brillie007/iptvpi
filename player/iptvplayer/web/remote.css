@@ -254,3 +254,46 @@ a.btn:hover { border-color: var(--accent); }
 .badge.plan { background: #262017; color: var(--accent); }
 .ep.arc .d button { padding: 4px 10px; margin-left: 4px; }
 .sch-del { margin-left: 8px; }
+
+/* tv-gids overzicht */
+main.guidemode { display: flex; flex-direction: column; overflow: hidden; }
+#guideview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#guideview.hidden { display: none; }
+.tgtop { padding: 10px 20px 6px; border-bottom: 1px solid var(--line); }
+.tgtop .seasons { margin: 0 0 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.tgtop .seasons button { flex: none; }
+.tghint { font-size: 13px; }
+.tgscroll { flex: 1; min-height: 0; overflow: auto; }
+.tgrid { width: calc(var(--w) + 170px); position: relative; }
+.tgrow { display: flex; height: 58px; border-bottom: 1px solid var(--line); }
+.tgch { position: sticky; left: 0; z-index: 2; flex: none; width: 170px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  background: var(--panel); border-right: 1px solid var(--line); cursor: pointer; font-size: 14px; }
+.tgch:hover { color: var(--accent); }
+.tgch img { width: 40px; height: 30px; object-fit: contain; flex: none; }
+.tgch span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+.tgline { position: relative; flex: none; width: var(--w); }
+.tgruler { position: sticky; top: 0; z-index: 3; height: 30px; background: var(--bg, #0f1115); }
+.tgruler .tgch { z-index: 4; }
+.tgtick { position: absolute; top: 7px; font-size: 12px; color: var(--muted); padding-left: 4px; border-left: 1px solid var(--line); }
+.tgp { position: absolute; top: 4px; bottom: 4px; background: #1d212a; border: 1px solid #2a2f3a; border-radius: 6px; padding: 4px 7px;
+  overflow: hidden; cursor: pointer; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+.tgp:hover { border-color: var(--accent); z-index: 1; }
+.tgp b { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgp small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.tgp.past { opacity: .5; }
+.tgp.past.arc { opacity: .75; }
+.tgp.now { background: #262017; border-color: #5a4a22; }
+.tgp.planned { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tgnow { position: absolute; top: 0; bottom: 0; width: 2px; background: #e5483b; z-index: 1; pointer-events: none; }
+.tgmore { padding: 14px 20px; position: sticky; left: 0; max-width: 100vw; }
+@media (max-width: 700px) {
+  .tgtop { padding: 8px 12px 4px; }
+  .tghint { display: none; }
+  .tgrid { width: calc(var(--w) + 96px); }
+  .tgch { width: 96px; padding: 0 6px; font-size: 12px; gap: 4px; }
+  .tgch img { display: none; }
+  .tgrow { height: 54px; }
+}
+.hdrbtn { flex: none; white-space: nowrap; }
+@media (max-width: 700px) { .hdrbtn { padding: 8px 12px; } .hdrtxt { display: none; } .tgrow.tgruler { height: 30px; } }
+.mbox .acts .badge { align-self: center; }
