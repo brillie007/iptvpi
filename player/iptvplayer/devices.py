@@ -222,6 +222,15 @@ def _older(have, latest):
     return not have or _ver(have) < _ver(latest)
 
 
+def tv_for_ip(ip):
+    """Welke tv hoort bij dit adres? (tv-menu in de Android-app; de Pi zelf = 127.0.0.1)"""
+    if ip and not ip.startswith("127."):
+        for tv_id, tv in _tvs(config.load_state()).items():
+            if tv_id != PI and tv.get("ip") == ip:
+                return tv_id
+    return PI
+
+
 def online_ids():
     return [t["id"] for t in list_tvs() if t["online"]]
 

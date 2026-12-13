@@ -249,7 +249,10 @@ class Handler(BaseHTTPRequestHandler):
                     threading.Thread(target=catalog.refresh_guides, daemon=True).start()
                     return self._json({"ok": True, "message": "Gids wordt opgehaald (kan een paar minuten duren)"})
                 if path == "/api/schedules":
-                    return self._json(schedule.add(b.get("item_id"), b.get("start"), b.get("stop"), b.get("title"), b.get("targets")))
+                    targets = b.get("targets")
+                    if targets == ["self"]:   # tv-menu: de tv waarop het menu draait
+                        targets = [devices.tv_for_ip(self.client_address[0])]
+                    return self._json(schedule.add(b.get("item_id"), b.get("start"), b.get("stop"), b.get("title"), targets))
                 if path == "/api/schedules/delete":
                     return self._json(schedule.remove(str(b.get("id", ""))))
                 if path == "/api/tvs/atv_pair":
