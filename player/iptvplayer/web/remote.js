@@ -3,6 +3,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const PAGE = 120;
+const FAV = "__fav";
 const S = { country: "", kind: "movie", cat: null, q: "", items: [], offset: 0, done: false, loading: false, cats: [], tvs: [], targets: ["pi"], update: null, updKey: "" };
 
 async function api(path, body) {
@@ -39,7 +40,7 @@ $("#pairform").addEventListener("submit", async (ev) => {
 /* ---------- lijsten ---------- */
 async function loadCats() {
   $("#cats").innerHTML = "";
-  S.cats = S.kind === "favorites" ? [] : await api(`/api/categories?kind=${S.kind}`).catch(() => []);
+  S.cats = S.kind === "favorites" ? [] : await api(`/api/categories?kind=${S.kind === "guide" ? "live" : S.kind}`).catch(() => []);
   buildFilters();
   renderCats();
 }
@@ -67,8 +68,9 @@ const inFilter = inCountry;
 
 function renderCats() {
   const list = S.cats.filter(inFilter);
-  if (S.cat && !list.some((c) => c.id === S.cat)) S.cat = null;
-  const all = `<div class="cat ${S.cat ? "" : "on"}" data-id=""><span>Alles${S.country ? " (filter)" : ""}</span><span></span></div>`;
+  if (S.cat && S.cat !== FAV && !list.some((c) => c.id === S.cat)) S.cat = null;
+  const all = (S.kind === "guide" ? `<div class="cat ${S.cat === FAV ? "on" : ""}" data-id="${FAV}"><span>★ Favorieten</span><span></span></div>` : "") +
+    `<div class="cat ${S.cat ? "" : "on"}" data-id=""><span>Alles${S.country ? " (filter)" : ""}</span><span></span></div>`;
   const multi = new Set(S.cats.map((c) => c.source_id)).size > 1;
   $("#cats").innerHTML = all + list.map((c) =>
     `<div class="cat ${S.cat === c.id ? "on" : ""}" data-id="${esc(c.id)}"><span>${esc(c.name)}${multi ? ` <small class="muted">· ${esc(c.source_name || c.source_id)}</small>` : ""}</span><span>${c.loaded ? c.count : ""}</span></div>`).join("");
@@ -77,6 +79,7 @@ function renderCats() {
 $("#fcountry").addEventListener("change", (e) => { S.country = e.target.value; S.cat = null; renderCats(); loadItems(true); });
 
 async function loadItems(reset) {
+  if (S.kind === "guide") return loadGrid(reset);
   if (S.loading || (!reset && S.done)) return;
   if (reset) { S.items = []; S.offset = 0; S.done = false; $("#grid").innerHTML = ""; }
   S.loading = true; $("#more").textContent = "Laden…";
@@ -250,7 +253,14 @@ function openLiveChoice(item) {
 
 /* ---------- tv-gids per zender + automatisch overschakelen ---------- */
 S.schedules = [];
-async function loadSchedules() { try { S.schedules = await api("/api/schedules"); if (S.kind === "now") renderNow(); } catch { /* oude Pi */ } }
+S.schedLog = [];
+async function loadSchedules() {
+  try {
+    S.schedules = await api("/api/schedules");
+    S.schedLog = await api("/api/schedules/log").catch(() => []);
+    if (S.kind === "now") renderNow();
+  } catch { /* oude Pi */ }
+}
 const isPlanned = (itemId, start) => S.schedules.find((x) => x.item_id === itemId && x.start === start);
 
 async function openGuide(item) {
@@ -302,12 +312,21 @@ async function openGuide(item) {
 }
 
 function schedulesHtml() {
-  if (!S.schedules.length) return "";
+  const recent = (S.schedLog || []).filter((h) => Date.now() / 1000 - h.time < 24 * 3600);
+  if (!S.schedules.length && !recent.length) return "";
   const name = (id) => tvById(id)?.name || id;
+  const logHtml = recent.map((h) => {
+    const res = Object.entries(h.results || {});
+    const ok = res.length && res.every(([, v]) => v === "ok");
+    return `<div class="ep arc"><span class="n">${hhmm(h.start)}</span>
+      <span class="arct"><b>${ok ? "✓" : "⚠"} ${esc(h.title || "")}</b><small>${esc(h.channel)} · ${res.map(([tv, v]) => esc(tv) + ": " + (v === "ok" ? "overgeschakeld" : esc(v))).join(" · ") || "geen tv"}</small></span></div>`;
+  }).join("");
   return `<section class="tvcard"><div class="tvhead"><b>⏰ Gepland overschakelen</b></div>
+    ${S.schedules.length ? "" : '<p class="muted">Niets gepland. Plannen doe je in de 📅 Tv-gids.</p>'}
     ${S.schedules.map((x) => `<div class="ep arc"><span class="n">${hhmm(x.start)}</span>
       <span class="arct"><b>${esc(x.title || "")}</b><small>${esc(x.channel)} · ${esc(dayLabel(x.start))} · op ${esc(x.targets.map(name).join(", "))}</small></span>
-      <button class="sch-del" data-sid="${esc(x.id)}" title="Annuleren">✕</button></div>`).join("")}</section>`;
+      <button class="sch-del" data-sid="${esc(x.id)}" title="Annuleren">✕</button></div>`).join("")}
+    ${logHtml ? `<div class="muted" style="margin-top:10px">Afgelopen 24 uur</div>${logHtml}` : ""}</section>`;
 }
 
 const targetPicker = () => `<div class="tpick"><span>op</span><div class="tchips"></div></div>`;
@@ -435,20 +454,24 @@ $("#views").addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("#views button").forEach((x) => x.classList.toggle("on", x === b));
   S.kind = b.dataset.kind; S.cat = null;
-  const now = S.kind === "now";
+  const now = S.kind === "now", guide = S.kind === "guide";
   $("#nowview").classList.toggle("hidden", !now);
-  $("#grid").classList.toggle("hidden", now);
-  $("#more").classList.toggle("hidden", now);
+  $("#guideview").classList.toggle("hidden", !guide);
+  $("main").classList.toggle("guidemode", guide);
+  $("#grid").classList.toggle("hidden", now || guide);
+  $("#more").classList.toggle("hidden", now || guide);
   $("#cats").classList.toggle("hidden", now);
   $(".catlabel").classList.toggle("hidden", now);
   if (now) $("#filters").classList.add("hidden");
   $("header").classList.toggle("hidden", now);
-  if (now) { renderNow(true); return; }
+  if (now) { renderNow(true); loadRefresh(); return; }
+  if (guide) { S.cat = localStorage.getItem("gidscat") || null; loadSchedules(); $("#count").textContent = ""; }
   await loadCats(); loadItems(true);
 });
 $("#cats").addEventListener("click", (e) => {
   const c = e.target.closest(".cat"); if (!c) return;
   S.cat = c.dataset.id || null;
+  if (S.kind === "guide") { try { localStorage.setItem("gidscat", S.cat || ""); } catch { /* geen opslag */ } }
   document.querySelectorAll("#cats .cat").forEach((x) => x.classList.toggle("on", x === c));
   loadItems(true);
 });
@@ -532,7 +555,7 @@ const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
 
 function renderNow(force) {
-  const key = JSON.stringify(S.guide || {}) + JSON.stringify(S.schedules || []) + JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
+  const key = JSON.stringify(S.guide || {}) + JSON.stringify(S.schedules || []) + JSON.stringify(S.schedLog || []) + JSON.stringify(S.refresh || {}) + JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
     (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
   const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
     ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
@@ -544,7 +567,7 @@ function renderNow(force) {
       S.tvs.map(tvCardHtml).join("") +
       `<p class="muted hint">Nog een tv toevoegen? Installeer de IPTVPi-app op een Android-tv (Downloader → <b>${esc(location.host)}/apk</b>), open hem en koppel met dezelfde sleutel. Hij verschijnt dan hier.` +
       (DESKTOP ? "" : ` Op een Windows-pc: <a href="/exe">download IPTVPi voor Windows</a> (speelt af zonder VLC).`) + `</p>` +
-      schedulesHtml() + updateHtml(S.update) + guideHtml(S.guide);
+      schedulesHtml() + refreshHtml(S.refresh) + updateHtml(S.update) + guideHtml(S.guide);
   }
   S.tvs.forEach(updateCard);
 }
@@ -718,6 +741,7 @@ $("#nowview").addEventListener("click", async (e) => {
     } catch (err) { toast(err.message, 6000); }
     return;
   }
+  if (e.target.closest("#rf-now")) { refreshNow(); return; }
   if (e.target.closest("#upd-now")) {
     try { S.update = await api("/api/update", {}); $("#upd-msg").textContent = "Bijwerken aangevraagd…"; toast("Zoeken naar updates…"); }
     catch (err) { toast(err.message); }
@@ -860,8 +884,8 @@ async function start() {
   if (DESKTOP) document.body.classList.add("desktop");
   $("#pair").classList.add("hidden"); $("#app").classList.remove("hidden");
   api("/api/update").then((u) => { S.update = u; S.updKey = u.message; }).catch(() => {});
-  loadGuide(); loadSchedules(); setInterval(loadSchedules, 20000);
+  loadGuide(); loadSchedules(); loadRefresh(); setInterval(loadSchedules, 20000);
   await pollTvs();
   await loadCats(); loadItems(true);
 }
-start();
+// start() wordt aangeroepen aan het eind van remote-gids.js
