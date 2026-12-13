@@ -282,6 +282,14 @@ def power(host, on, launch_app=True):
     return _session(host, act)
 
 
+KEYS = {"vol_up": 24, "vol_down": 25, "mute": 164}
+
+
+def key(host, code):
+    """Eén toets van de afstandsbediening sturen (bijv. volume)."""
+    return _session(host, lambda c, _on: (_key(c, code), time.sleep(0.3), True)[-1], timeout=5)
+
+
 def launch_app(host):
     return _session(host, lambda c, _on: (_launch(c, APP_LINK), time.sleep(0.5), True)[-1])
 

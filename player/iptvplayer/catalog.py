@@ -125,7 +125,7 @@ def sync_all(force=False):
                     urls += get_source(cfg["id"]).epg_urls()
                 except Exception:  # noqa: BLE001
                     pass
-            epg.refresh(list(dict.fromkeys(urls)))
+            epg.refresh(list(dict.fromkeys(urls)), epg.guide_urls(config.load_state().get("settings")))
             _epg_mark()
         status.update(message="Klaar", last=int(time.time()))
         return True
@@ -268,7 +268,7 @@ def items(kind=None, category=None, q=None, offset=0, limit=200, categories=None
     out = [_decode(r) for r in db.rows(sql, params)]
     for r in out:
         if r["kind"] == "live":
-            r["now"] = (epg.now_next(r["epg_id"], 1) or [None])[0]
+            r["now"] = (epg.now_next(epg.mapped_key(r["id"], r["epg_id"]), 1) or [None])[0]
     return out
 
 
@@ -327,11 +327,33 @@ def toggle_favorite(item_id: str) -> bool:
     return fav
 
 
+def refresh_guides():
+    """Alleen de tv-gidsen opnieuw ophalen (na het wijzigen van de extra gidsen)."""
+    if not _sync_lock.acquire(blocking=False):
+        return False
+    status["running"] = True
+    try:
+        status["message"] = "Gids (EPG) bijwerken…"
+        urls = []
+        for cfg in current_source_cfgs():
+            try:
+                urls += get_source(cfg["id"]).epg_urls()
+            except Exception:  # noqa: BLE001
+                pass
+        epg.refresh(list(dict.fromkeys(urls)), epg.guide_urls(config.load_state().get("settings")))
+        _epg_mark()
+        status.update(message="Klaar", last=int(time.time()))
+        return True
+    finally:
+        status["running"] = False
+        _sync_lock.release()
+
+
 def item_epg(item_id: str):
     it = get_item(item_id)
     if not it:
         return []
-    rows = epg.now_next(it.get("epg_id"), 8)
+    rows = epg.now_next(epg.mapped_key(it["id"], it.get("epg_id")), 8)
     if not rows:
         try:
             rows = get_source(it["source_id"]).short_epg(it) or []
