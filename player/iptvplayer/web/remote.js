@@ -272,6 +272,14 @@ function backdrop(d) {
     ? `linear-gradient(90deg, rgba(23,26,33,.97) 40%, rgba(23,26,33,.82)), url("${encodeURI(d.backdrop)}")` : "";
 }
 
+/* Downloaden: via de Pi, met een nette bestandsnaam */
+function dlUrl(item, ep) {
+  let u = `/download?id=${encodeURIComponent(item.id)}`;
+  if (ep) u += `&episode=${encodeURIComponent(JSON.stringify({ id: ep.id, name: ep.name, ext: ep.ext, num: ep.num }))}`;
+  return u;
+}
+document.addEventListener("click", (e) => { if (e.target.closest("#m-dl")) toast("Download gestart — het bestand verschijnt in je downloads", 5000); });
+
 async function openMovie(item) {
   openModal(`<div><h2>${esc(item.name)}</h2><div class="muted">Gegevens laden…</div></div>`);
   const info = await api(`/api/item?id=${encodeURIComponent(item.id)}`).catch(() => item);
@@ -285,6 +293,7 @@ async function openMovie(item) {
       ${targetPicker()}
     </div>
     <div class="acts">
+      <a class="btn" id="m-dl" href="${dlUrl(item)}" download title="Film downloaden naar dit apparaat">⬇ Downloaden</a>
       <button id="m-pc" class="pconly">💻 Afspelen op pc</button>
       <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button>
     </div></div>`);
@@ -314,11 +323,12 @@ async function openSeries(item) {
       <div class="seasons">${info.seasons.map((s, i) => `<button data-s="${i}" class="${i === si ? "on" : ""}">${esc(s.name)}</button>`).join("")}
         <button id="m-fav">${item.fav ? "★ Uit favorieten" : "☆ Favoriet"}</button></div>
       <div class="acts">Afspelen ${targetPicker()}</div>
-      <div>${season.episodes.map((e, i) => `<div class="ep" data-e="${i}"><span class="n">${esc(e.num ?? "")}</span><span>${esc(e.name)}</span><span class="d">${esc(e.duration || "")}</span><button class="pcbtn" data-pc="${i}" title="Afspelen op deze pc (VLC)">💻</button><span class="epplay">▶</span></div>`).join("")}</div></div>`);
+      <div>${season.episodes.map((e, i) => `<div class="ep" data-e="${i}"><span class="n">${esc(e.num ?? "")}</span><span>${esc(e.name)}</span><span class="d">${esc(e.duration || "")}</span><a class="dlbtn" href="${dlUrl(item, e)}" download title="Aflevering downloaden">⬇</a><button class="pcbtn" data-pc="${i}" title="Afspelen op deze pc (VLC)">💻</button><span class="epplay">▶</span></div>`).join("")}</div></div>`);
     backdrop(d);
     $("#mbox").querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => show(+b.dataset.s)));
     $("#mbox").querySelectorAll("[data-e]").forEach((r) => r.addEventListener("click", (ev) => {
       const ep = season.episodes[+r.dataset.e];
+      if (ev.target.closest(".dlbtn")) { toast("Download gestart…"); return; }
       if (ev.target.closest(".pcbtn")) pcPlay(item, ep); else play(item, ep);
     }));
     $("#m-fav").addEventListener("click", () => toggleFav(item).then(closeModal));
