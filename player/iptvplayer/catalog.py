@@ -370,7 +370,8 @@ def archive(item_id: str):
     days = int((it.get("extra") or {}).get("archive") or 0)
     if not days:
         return {"days": 0, "programs": []}
-    progs = get_source(it["source_id"]).archive_epg(it) or []
+    # gekoppelde extra gids gebruiken als die er is (voor terugvallen op de tv-gids)
+    progs = get_source(it["source_id"]).archive_epg(dict(it, epg_id=epg.mapped_key(it["id"], it.get("epg_id")))) or []
     for p in progs:
         p["resume"] = get_progress(f"{it['id']}#arc{p['start']}")
     return {"days": days, "programs": progs, "channel": it["name"], "logo": it.get("logo")}
