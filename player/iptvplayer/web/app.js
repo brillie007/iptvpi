@@ -23,7 +23,7 @@ const S = {
   cats: [], catIdx: 0, items: [], itemIdx: 0, itemsDone: false, loading: false,
   query: "", status: null, overlay: null, settingsRows: [],
 };
-const VIEWS = ["live", "movie", "series", "favorites", "search", "settings"];
+const VIEWS = ["live", "guide", "movie", "series", "favorites", "search", "settings"];
 const PAGE = 200;
 
 /* ---------------- toast & klok ---------------- */
@@ -74,7 +74,9 @@ function setView(view) {
   const main = $("main");
   main.classList.toggle("wide", view !== "live" && view !== "settings");
   main.classList.toggle("nocats", ["favorites", "search", "settings"].includes(view));
-  $("footer .play-hint").classList.toggle("hidden", view === "settings");
+  main.classList.toggle("guide", view === "guide");
+  $("footer .play-hint").classList.toggle("hidden", view === "settings" || view === "guide");
+  $("footer .guide-hint").classList.toggle("hidden", view !== "guide");
   renderMenu();
   $("#detail").innerHTML = "";
   if (view === "settings") { renderSettings(); return; }
@@ -85,10 +87,16 @@ function setView(view) {
 
 /* ---------------- categorieën ---------------- */
 async function loadCats() {
-  if (!["live", "movie", "series"].includes(S.view)) { if (S.view === "favorites") loadItems(true); return; }
+  if (!["live", "movie", "series", "guide"].includes(S.view)) { if (S.view === "favorites") loadItems(true); return; }
   const view = S.view;
-  const cats = await api(`/api/categories?kind=${view}`).catch(() => []);
+  let cats = await api(`/api/categories?kind=${view === "guide" ? "live" : view}`).catch(() => []);
   if (view !== S.view) return;
+  if (view === "guide") {
+    cats = [{ id: G_FAV, name: "★ Favorieten", loaded: 0 }, ...cats];
+    let saved = null; try { saved = localStorage.getItem("tvgidscat"); } catch { /* geen opslag */ }
+    const i = cats.findIndex((c) => c.id === saved);
+    S.catIdx = i >= 0 ? i : 1 < cats.length ? 1 : 0;
+  }
   const multi = new Set(cats.map((c) => c.source_id)).size > 1;
   const names = {};
   (S.status?.sources || []).forEach((s) => (names[s.id] = s.name));
@@ -115,6 +123,7 @@ let loadTimer;
 function loadItemsSoon() { clearTimeout(loadTimer); loadTimer = setTimeout(() => loadItems(true), 220); }
 
 async function loadItems(reset) {
+  if (S.view === "guide") return loadGuideGrid(reset);
   if (reset) { S.items = []; S.itemIdx = 0; S.itemsDone = false; renderItems(true); }
   if (S.itemsDone || S.loading) return;
   const view = S.view;
@@ -403,9 +412,188 @@ async function toggleFav(item) {
   if (S.view === "favorites") loadItems(true); else renderItems();
 }
 
+/* ---------------- tv-gids: alle zenders met hun programma's ---------------- */
+const G_FAV = "__fav";
+const G_WIN = 150 * 60;          // zichtbaar tijdvak: 2,5 uur
+const G_DAYS = [-1, 0, 1, 2, 3, 4, 5, 6];
+const G = { day: 0, rows: [], next: 0, loading: false, req: 0, from: 0, to: 0, ws: 0, t: 0, ch: 0, sched: [] };
+const half = (t) => Math.floor(t / 1800) * 1800;
+function gRange(off) {
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + off);
+  const f = d.getTime() / 1000;
+  return [f, f + 30 * 3600];          // tot 06:00 de volgende ochtend
+}
+function gDayName(off) {
+  if (off === 0) return "Vandaag";
+  if (off === -1) return "Gisteren";
+  if (off === 1) return "Morgen";
+  return new Date(gRange(off)[0] * 1000).toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" });
+}
+function gClampWin() { G.ws = Math.max(G.from, Math.min(G.ws, G.to - G_WIN)); }
+function gEnsureVisible() {
+  if (G.t < G.ws || G.t >= G.ws + G_WIN - 20 * 60) { G.ws = half(G.t) - 30 * 60; gClampWin(); }
+}
+
+async function loadGuideGrid(reset) {
+  if (reset) {
+    [G.from, G.to] = gRange(G.day);
+    const now = Date.now() / 1000;
+    if (!G.t || G.t < G.from || G.t >= G.to) G.t = G.day === 0 ? now : G.from + 20 * 3600;
+    G.ws = half(G.t) - 30 * 60; gClampWin();
+    G.rows = []; G.next = 0; G.ch = 0; G.loading = false; G.req++;
+    api("/api/schedules").then((x) => { G.sched = x; if (S.view === "guide") renderGuide(); }).catch(() => {});
+    $("#items").innerHTML = `<div class="empty">Gids laden…</div>`;
+  }
+  if (G.loading || G.next == null) return;
+  const c = S.cats[S.catIdx];
+  if (!c) return;
+  G.loading = true;
+  const req = G.req;
+  const p = new URLSearchParams({ from: G.from, to: G.to, cursor: G.next, limit: 40 });
+  if (c.id === G_FAV) p.set("fav", "1"); else p.set("category", c.id);
+  try {
+    const d = await api(`/api/guidegrid?${p}`);
+    if (req !== G.req) return;
+    G.rows = G.rows.concat(d.rows); G.next = d.next;
+  } catch (e) { if (req === G.req) toast(e.message, 4000); G.next = null; }
+  if (req !== G.req) return;
+  G.loading = false;
+  renderGuide();
+}
+
+/* Het programma op de zender van de cursor dat bij tijdstip G.t hoort */
+function gSel(row = G.rows[G.ch]) {
+  if (!row || !row.programs.length) return null;
+  return row.programs.find((p) => p.start <= G.t && G.t < p.stop) || row.programs.find((p) => p.start > G.t) || row.programs[row.programs.length - 1];
+}
+const gPlanned = (row, p) => G.sched.find((x) => x.item_id === row.id && x.start === p.start);
+
+function renderGuide() {
+  const el = $("#items");
+  if (!G.rows.length) {
+    el.innerHTML = `<div class="tgtitle"><b>📅 ${esc(gDayName(G.day))}</b></div><div class="empty">${G.loading ? "Gids laden…" :
+      S.cats[S.catIdx]?.id === G_FAV ? "Geen favoriete zenders met gidsgegevens. Markeer zenders met de gele knop." : "Geen zenders met gidsgegevens in deze categorie."}</div>`;
+    return;
+  }
+  const focus = S.zone === "items";
+  const lineW = el.clientWidth - 24 - 250;
+  const px = lineW / (G_WIN / 60);
+  const nowT = Date.now() / 1000;
+  const sel = gSel();
+  let ticks = "";
+  for (let t = G.ws; t < G.ws + G_WIN; t += 1800) ticks += `<span class="tgtick" style="left:${((t - G.ws) / 60) * px}px">${hhmm(t)}</span>`;
+  // alleen de rijen rond de cursor tekenen (snel op de Pi)
+  const first = Math.max(0, Math.min(G.ch - 3, G.rows.length - 7)), last = Math.min(G.rows.length, first + 7);
+  const rows = G.rows.slice(first, last).map((r, k) => {
+    const ri = first + k;
+    const blocks = r.programs.map((p) => {
+      const a = Math.max(p.start, G.ws), b = Math.min(p.stop, G.ws + G_WIN);
+      if (b <= a) return "";
+      const isSel = ri === G.ch && p === sel;
+      const cls = [p.stop <= nowT ? "past" : p.start <= nowT ? "now" : "", isSel ? "sel" : "", gPlanned(r, p) ? "planned" : ""].join(" ");
+      return `<div class="tgp ${cls}" style="left:${((a - G.ws) / 60) * px}px;width:${Math.max(3, ((b - a) / 60) * px - 4)}px">
+        <b>${gPlanned(r, p) ? "⏰ " : ""}${esc(p.title || "")}</b><small>${hhmm(p.start)}${p.stop <= nowT && r.archive ? " · 🕘" : ""}</small></div>`;
+    }).join("");
+    const nl = nowT > G.ws && nowT < G.ws + G_WIN ? `<div class="tgnow" style="left:${((nowT - G.ws) / 60) * px}px"></div>` : "";
+    return `<div class="tgrow ${ri === G.ch ? "cur" : ""}"><div class="tgch">${r.logo ? `<img src="${esc(r.logo)}" onerror="this.remove()">` : ""}<span>${r.fav ? '<span class="star">★</span> ' : ""}${esc(r.name)}</span></div>
+      <div class="tgline" style="width:${lineW}px">${blocks}${nl}</div></div>`;
+  }).join("");
+  const r = G.rows[G.ch];
+  let info = "";
+  if (sel) {
+    const what = sel.stop <= nowT ? (r.archive ? "OK = terugkijken" : "al uitgezonden") : sel.start <= nowT ? (r.archive ? "OK = live kijken of vanaf het begin" : "OK = kijken")
+      : gPlanned(r, sel) ? "⏰ gepland · OK = niet meer overschakelen" : "OK = automatisch overschakelen als het begint";
+    info = `<div class="tginfo"><div class="tm">${esc(r.name)} · ${hhmm(sel.start)} – ${hhmm(sel.stop)} · <span class="what">${what}</span></div>
+      <b>${esc(sel.title || "")}</b>${sel.descr ? `<p>${esc(sel.descr)}</p>` : ""}</div>`;
+  }
+  el.innerHTML = `<div class="tgtitle"><b>📅 ${esc(gDayName(G.day))}</b><span class="muted">${esc(S.cats[S.catIdx]?.name || "")} · zender ${G.ch + 1} van ${G.rows.length}${G.next != null ? "+" : ""}</span></div>
+    <div class="tg ${focus ? "focus" : ""}"><div class="tgrow tgruler"><div class="tgch"></div><div class="tgline" style="width:${lineW}px">${ticks}</div></div>${rows}</div>${info}`;
+  if (G.ch > G.rows.length - 10) loadGuideGrid(false);
+}
+
+function guideKey(k) {
+  const row = G.rows[G.ch];
+  const sel = gSel();
+  if (k === "ArrowUp" || k === "ArrowDown" || k === "PageUp" || k === "PageDown" || k === "ChannelUp" || k === "ChannelDown") {
+    const d = { ArrowUp: -1, ArrowDown: 1, PageUp: -7, PageDown: 7, ChannelUp: -7, ChannelDown: 7 }[k];
+    G.ch = moveIn(G.rows.length, G.ch, d);
+    const p = gSel(); if (p && p.start > G.t) G.t = Math.max(G.t, p.start);
+    gEnsureVisible(); renderGuide(); return;
+  }
+  if (k === "ArrowRight") {
+    if (!sel) return;
+    const nx = row.programs.find((p) => p.start >= sel.stop);
+    if (nx && nx.start < G.to) { G.t = nx.start; gEnsureVisible(); renderGuide(); }
+    else toast("Einde van deze dag — groene knop = volgende dag", 2500);
+    return;
+  }
+  if (k === "ArrowLeft") {
+    const pv = sel && [...row.programs].reverse().find((p) => p.stop <= sel.start);
+    if (pv && pv.stop > G.from) { G.t = Math.max(pv.start, G.from); gEnsureVisible(); renderGuide(); }
+    else { S.zone = "cats"; focusZones(); renderGuide(); }
+    return;
+  }
+  if (k === "Escape") { S.zone = "cats"; focusZones(); renderGuide(); return; }
+  if (k === "s" || k === "S" || k === "ColorF0Red" || k === "a" || k === "A" || k === "ColorF1Green") {
+    const d = (k === "s" || k === "S" || k === "ColorF0Red") ? -1 : 1;
+    const i = G_DAYS.indexOf(G.day) + d;
+    if (i < 0 || i >= G_DAYS.length) { toast(d < 0 ? "Verder terug gaat de gids niet" : "Verder vooruit is er geen gids", 2500); return; }
+    const tod = G.t - gRange(G.day)[0];
+    G.day = G_DAYS[i]; G.t = gRange(G.day)[0] + Math.min(tod, 24 * 3600 - 1);
+    const keepCh = G.ch;
+    loadGuideGrid(true).then(() => { G.ch = Math.min(keepCh, Math.max(0, G.rows.length - 1)); renderGuide(); });
+    return;
+  }
+  if (k === "Enter" && row && sel) openGuideAction(row, sel);
+}
+
+function openGuideAction(row, p) {
+  const nowT = Date.now() / 1000;
+  const item = { id: row.id, name: row.name, logo: row.logo, kind: "live", extra: { archive: row.archive } };
+  const btns = [];
+  if (p.start <= nowT && nowT < p.stop) {
+    btns.push({ label: "▶ Live kijken", run: () => play(item) });
+    if (row.archive) btns.push({ label: "⟲ Vanaf het begin", run: () => gArchive(item, p, false) });
+  } else if (p.stop <= nowT) {
+    if (!row.archive) { toast("Al uitgezonden — deze zender heeft geen terugkijken", 3000); return; }
+    btns.push({ label: "🕘 Terugkijken", run: () => gArchive(item, p, true) });
+  } else {
+    const planned = gPlanned(row, p);
+    btns.push(planned
+      ? { label: "✕ Niet meer overschakelen", run: async () => { await api("/api/schedules/delete", { id: planned.id }).catch((e) => toast(e.message)); gReloadSched(); toast("Geannuleerd"); } }
+      : { label: `⏰ Om ${hhmm(p.start)} naar ${row.name} schakelen`, run: async () => {
+          try {
+            await api("/api/schedules", { item_id: row.id, start: p.start, stop: p.stop, title: p.title, targets: ["self"] });
+            toast(`⏰ Om ${hhmm(p.start)} schakelt deze tv naar ${row.name}`, 4000); gReloadSched();
+          } catch (e) { toast(e.message, 4000); }
+        } });
+  }
+  btns.push({ label: "Annuleren", run: () => {} });
+  S.overlay = { type: "gact", btns, idx: 0 };
+  $("#overlay").innerHTML = `<h1>${esc(p.title || "Programma")}</h1>
+    <div class="muted">${esc(row.name)} · ${esc(gDayName(G.day))} · ${hhmm(p.start)} – ${hhmm(p.stop)}</div>
+    ${p.descr ? `<p class="plot" style="max-width:1400px;margin-top:20px">${esc(p.descr)}</p>` : ""}
+    ${p.start > nowT ? '<p class="muted">Als het begint, stopt wat er speelt en schakelt deze tv over (staat hij uit, dan gaat hij eerst aan).</p>' : ""}
+    <div id="ovbtns" class="zone focus" style="width:760px;margin-top:30px">${btns.map((b, i) => `<div class="row ${i === 0 ? "sel" : ""}">${esc(b.label)}</div>`).join("")}</div>`;
+  $("#overlay").classList.remove("hidden");
+}
+async function gReloadSched() { G.sched = await api("/api/schedules").catch(() => G.sched); if (S.view === "guide") renderGuide(); }
+async function gArchive(item, p, resume) {
+  try {
+    const d = await api(`/api/archive?id=${encodeURIComponent(item.id)}`);
+    const hit = (d.programs || []).find((x) => Math.abs(x.start - p.start) < 300);
+    if (!hit) { toast("Dit programma is (nog) niet terug te kijken bij je provider", 4000); return; }
+    play(item, null, resume, hit);
+  } catch (e) { toast(e.message, 4000); }
+}
+setInterval(() => { if (S.view === "guide" && !S.overlay && G.rows.length) renderGuide(); }, 60000);
+
 /* ---------------- toetsen ---------------- */
 function focusZones() {
   ["menu", "cats", "items"].forEach((z) => $(`#${z}`).classList.toggle("focus", S.zone === z));
+  const wasFull = $("main").classList.contains("gfull");
+  $("main").classList.toggle("gfull", S.view === "guide" && S.zone === "items");
+  if (S.view === "guide" && wasFull !== $("main").classList.contains("gfull") && G.rows.length) renderGuide();
 }
 
 function moveIn(listLen, idx, delta) { return Math.max(0, Math.min(listLen - 1, idx + delta)); }
@@ -428,7 +616,10 @@ function onKey(e) {
   }
 
   if (k === "f" || k === "F" || k === "ColorF2Yellow") {
-    if (S.zone === "items" && S.view !== "settings") toggleFav(S.items[S.itemIdx]);
+    if (S.zone === "items" && S.view === "guide") {
+      const r = G.rows[G.ch];
+      if (r) api("/api/favorite", { item_id: r.id }).then((x) => { r.fav = x.fav; toast(x.fav ? "★ Toegevoegd aan favorieten" : "Verwijderd uit favorieten"); renderGuide(); }).catch((e) => toast(e.message));
+    } else if (S.zone === "items" && S.view !== "settings") toggleFav(S.items[S.itemIdx]);
     return;
   }
 
@@ -449,12 +640,14 @@ function onKey(e) {
       const d = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[k];
       S.catIdx = moveIn(S.cats.length, S.catIdx, d);
       updateSel($("#cats"), ".row[data-i]", S.catIdx);
+      if (S.view === "guide") { try { localStorage.setItem("tvgidscat", S.cats[S.catIdx].id); } catch { /* geen opslag */ } }
       loadItemsSoon();
     } else if (k === "ArrowLeft" || k === "Escape") { S.zone = "menu"; focusZones(); }
-    else if (k === "ArrowRight" || k === "Enter") { if (S.items.length) { S.zone = "items"; focusZones(); } }
+    else if (k === "ArrowRight" || k === "Enter") { if (S.items.length || (S.view === "guide" && G.rows.length)) { S.zone = "items"; focusZones(); } }
     return;
   }
 
+  if (S.zone === "items" && S.view === "guide") { guideKey(k); return; }
   if (S.zone === "items") {
     const n = S.view === "settings" ? S.settingsRows.length : S.items.length;
     const cols = isGrid() ? gridCols() : 1;
@@ -522,6 +715,12 @@ function overlayKey(k, e) {
     if (k === "ArrowUp" || k === "ArrowDown") { o.idx = moveIn(o.btns.length, o.idx, k === "ArrowUp" ? -1 : 1); updateSel($("#ovbtns"), ".row", o.idx); }
     else if (k === "Enter") { const b = o.btns[o.idx]; closeOverlay(); b.run(); }
     else if (k === "Escape") { closeOverlay(); o.btns[0].run(); }
+    return;
+  }
+  if (o.type === "gact") {
+    if (k === "ArrowUp" || k === "ArrowDown") { o.idx = moveIn(o.btns.length, o.idx, k === "ArrowUp" ? -1 : 1); updateSel($("#ovbtns"), ".row", o.idx); }
+    else if (k === "Enter") { const b = o.btns[o.idx]; closeOverlay(); b.run(); }
+    else if (k === "Escape" || k === "ArrowLeft") closeOverlay();
     return;
   }
   if (o.type === "search" && e.key === "Backspace") { o.text = o.text.slice(0, -1); renderSearch(); return; }
