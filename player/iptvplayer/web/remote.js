@@ -107,7 +107,7 @@ function render(rows) {
       const now = it.now ? `<div class="muted">${esc(it.now.title || "")}</div>` : "";
       return `<div class="card ch" data-i="${idx}">${it.number ? `<span class="num">${it.number}</span>` : ""}
         ${it.logo ? `<img src="${esc(it.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<div class="logo"></div>`}
-        <div class="info"><div class="chname">${it.fav ? '<span class="fav">★</span> ' : ""}<span>${esc(it.name)}</span>${it.extra?.archive ? `<button class="arcbtn" title="Terugkijken (${it.extra.archive} ${it.extra.archive === 1 ? "dag" : "dagen"})">🕘</button>` : ""}</div>${now}</div>
+        <div class="info"><div class="chname">${it.fav ? '<span class="fav">★</span> ' : ""}<span>${esc(it.name)}</span>${it.now ? `<button class="gidsbtn arcbtn" title="Tv-gids van deze zender (automatisch overschakelen)">📅</button>` : ""}${it.extra?.archive ? `<button class="arcbtn" title="Terugkijken (${it.extra.archive} ${it.extra.archive === 1 ? "dag" : "dagen"})">🕘</button>` : ""}</div>${now}</div>
         <button class="pcbtn" title="Afspelen op deze pc (VLC)">💻</button></div>`;
     }
     const img = it.logo ? `style="background-image:url('${esc(it.logo).replace(/'/g, "%27")}')"` : "";
@@ -183,6 +183,7 @@ function dayLabel(t) {
   const diff = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
   if (diff === 0) return "Vandaag";
   if (diff === 1) return "Gisteren";
+  if (diff === -1) return "Morgen";
   return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
 }
 
@@ -226,6 +227,87 @@ async function openArchive(item, dayIdx) {
     const last = $("#mbox .arclist .ep:last-child"); if (last && di === days.length - 1) last.scrollIntoView({ block: "nearest" });
   };
   show(dayIdx ?? days.length - 1);
+}
+
+/* ---------- live: vanaf begin of live ---------- */
+async function playFromStart(item, targets = S.targets) {
+  try {
+    const d = await api(`/api/archive?id=${encodeURIComponent(item.id)}`);
+    const cur = (d.programs || []).find((p) => p.now);
+    if (!cur) { toast("Dit programma is niet vanaf het begin te kijken; live gestart"); play(item); return; }
+    playArchive(item, cur, false, targets);
+  } catch (e) { toast(e.message, 5000); }
+}
+function openLiveChoice(item) {
+  const n = item.now;
+  const mins = Math.round((Date.now() / 1000 - n.start) / 60);
+  openModal(`<div style="flex:1;min-width:0"><h2>${esc(item.name)}</h2>
+    <p><b>${esc(n.title || "")}</b><br><span class="muted">begon om ${hhmm(n.start)} · ${mins} min geleden</span></p>
+    <div class="acts"><button class="play" id="lc-live">▶ Live kijken</button><button id="lc-start">⟲ Vanaf het begin</button>${targetPicker()}</div></div>`);
+  $("#lc-live").addEventListener("click", () => play(item));
+  $("#lc-start").addEventListener("click", () => { closeModal(); playFromStart(item); });
+}
+
+/* ---------- tv-gids per zender + automatisch overschakelen ---------- */
+S.schedules = [];
+async function loadSchedules() { try { S.schedules = await api("/api/schedules"); if (S.kind === "now") renderNow(); } catch { /* oude Pi */ } }
+const isPlanned = (itemId, start) => S.schedules.find((x) => x.item_id === itemId && x.start === start);
+
+async function openGuide(item) {
+  openModal(`<div style="flex:1;min-width:0"><h2>📅 ${esc(item.name)}</h2><div class="muted">Gids laden…</div></div>`);
+  let rows = [];
+  try { rows = await api(`/api/epg?id=${encodeURIComponent(item.id)}&limit=60`); } catch (e) { toast(e.message); }
+  await loadSchedules();
+  const nowT = Date.now() / 1000;
+  const days = [...new Set(rows.map((p) => dayLabel(p.start)))];
+  const show = (di) => {
+    const list = rows.filter((p) => dayLabel(p.start) === days[di]);
+    openModal(`${item.logo ? `<img class="big chlogo" src="${esc(item.logo)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+      <div style="flex:1;min-width:0"><h2>📅 ${esc(item.name)}</h2>
+      <div class="muted">Klik op een programma dat nog komt: als het begint, schakelen de gekozen tv's automatisch over (wat er dan speelt stopt).</div>
+      <div class="seasons">${days.map((d, i) => `<button data-d="${i}" class="${i === di ? "on" : ""}">${esc(d)}</button>`).join("")}
+        ${item.extra?.archive ? `<button id="g-arc">🕘 Terugkijken</button>` : ""}</div>
+      <div class="acts">Overschakelen ${targetPicker()}</div>
+      <div class="arclist">${list.map((p) => {
+        const running = p.start <= nowT && nowT < p.stop;
+        const planned = isPlanned(item.id, p.start);
+        return `<div class="ep arc ${running ? "now" : ""}" data-p="${rows.indexOf(p)}">
+          <span class="n">${hhmm(p.start)}</span>
+          <span class="arct"><b>${esc(p.title || "")}</b>${p.descr ? `<small>${esc(p.descr)}</small>` : ""}</span>
+          <span class="d">${running ? `<button class="play gl-live">▶ Live</button>${item.extra?.archive ? '<button class="gl-start">⟲ Begin</button>' : ""}`
+            : planned ? `<span class="badge plan">⏰ gepland</span>` : '<span class="muted">⏰ plannen</span>'}</span></div>`;
+      }).join("") || '<p class="muted">Geen gidsgegevens voor deze zender.</p>'}</div></div>`);
+    $("#mbox").querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => show(+b.dataset.d)));
+    $("#g-arc")?.addEventListener("click", () => openArchive(item));
+    $("#mbox").querySelectorAll("[data-p]").forEach((r) => r.addEventListener("click", async (ev) => {
+      const p = rows[+r.dataset.p];
+      if (ev.target.closest(".gl-live")) { play(item); return; }
+      if (ev.target.closest(".gl-start")) { closeModal(); playFromStart(item); return; }
+      if (p.start <= Date.now() / 1000) return;
+      const planned = isPlanned(item.id, p.start);
+      try {
+        if (planned) {
+          await api("/api/schedules/delete", { id: planned.id });
+          toast(`Gepland overschakelen geannuleerd: ${p.title}`);
+        } else {
+          await api("/api/schedules", { item_id: item.id, start: p.start, stop: p.stop, title: p.title, targets: S.targets });
+          toast(`⏰ Om ${hhmm(p.start)} schakelt ${targetName()} naar ${item.name} (${p.title})`, 6000);
+        }
+        await loadSchedules(); show(di);
+      } catch (e) { toast(e.message, 5000); }
+    }));
+  };
+  if (!days.length) { openModal(`<div><h2>📅 ${esc(item.name)}</h2><p class="muted">Geen gidsgegevens voor deze zender.</p></div>`); return; }
+  show(0);
+}
+
+function schedulesHtml() {
+  if (!S.schedules.length) return "";
+  const name = (id) => tvById(id)?.name || id;
+  return `<section class="tvcard"><div class="tvhead"><b>⏰ Gepland overschakelen</b></div>
+    ${S.schedules.map((x) => `<div class="ep arc"><span class="n">${hhmm(x.start)}</span>
+      <span class="arct"><b>${esc(x.title || "")}</b><small>${esc(x.channel)} · ${esc(dayLabel(x.start))} · op ${esc(x.targets.map(name).join(", "))}</small></span>
+      <button class="sch-del" data-sid="${esc(x.id)}" title="Annuleren">✕</button></div>`).join("")}</section>`;
 }
 
 const targetPicker = () => `<div class="tpick"><span>op</span><div class="tchips"></div></div>`;
@@ -340,7 +422,9 @@ $("#grid").addEventListener("click", (e) => {
   const c = e.target.closest(".card"); if (!c) return;
   const it = S.items[+c.dataset.i]; if (!it) return;
   if (e.target.closest(".pcbtn")) { pcPlay(it); return; }
+  if (e.target.closest(".gidsbtn")) { openGuide(it); return; }
   if (e.target.closest(".arcbtn")) { openArchive(it); return; }
+  if (it.kind === "live" && it.extra?.archive && it.now && Date.now() / 1000 - it.now.start > 180) { openLiveChoice(it); return; }
   if (it.kind === "live" || it.extra?.playable) play(it);
   else if (it.kind === "series") openSeries(it);
   else openMovie(it);
@@ -448,7 +532,7 @@ const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
 
 function renderNow(force) {
-  const key = JSON.stringify(S.guide || {}) + JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
+  const key = JSON.stringify(S.guide || {}) + JSON.stringify(S.schedules || []) + JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
     (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
   const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
     ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
@@ -460,7 +544,7 @@ function renderNow(force) {
       S.tvs.map(tvCardHtml).join("") +
       `<p class="muted hint">Nog een tv toevoegen? Installeer de IPTVPi-app op een Android-tv (Downloader → <b>${esc(location.host)}/apk</b>), open hem en koppel met dezelfde sleutel. Hij verschijnt dan hier.` +
       (DESKTOP ? "" : ` Op een Windows-pc: <a href="/exe">download IPTVPi voor Windows</a> (speelt af zonder VLC).`) + `</p>` +
-      updateHtml(S.update) + guideHtml(S.guide);
+      schedulesHtml() + updateHtml(S.update) + guideHtml(S.guide);
   }
   S.tvs.forEach(updateCard);
 }
@@ -489,7 +573,7 @@ function tvCardHtml(tv) {
         <div class="ctrls">
           ${live ? "" : `<button data-c="seek_back">⟲ 10 s</button>`}
           <button class="big np-pause" data-act="pause">⏸ Pauze</button>
-          ${live ? "" : `<button data-c="seek_fwd">30 s ⟳</button>`}
+          ${live ? "" : `<button data-c="seek_fwd">30 s ⟳</button><button data-act="skip2" title="Reclameblok overslaan: 2 minuten vooruit">⏭ 2 min</button>`}
           ${live ? `<button data-c="zap_prev">▲ Vorige</button><button data-c="zap_next">▼ Volgende</button>` : ""}
           ${live && st.archive_days ? `<button data-act="restart" title="Het programma dat nu loopt vanaf het begin">⟲ Begin opnieuw</button><button data-act="archive">🕘 Terugkijken</button>` : ""}
           <button data-c="stop" class="stop">■ Stop</button>
@@ -505,7 +589,7 @@ function tvCardHtml(tv) {
     body = `<div class="idlebox muted">${tv.type === "windows" ? "Deze pc staat uit of de IPTVPi-app is niet geopend." : "Deze tv staat uit of de IPTVPi-app is niet geopend. Open de app op de tv om hem te bedienen."}</div>`;
   } else {
     const l = tv.type === "pi" ? st.last : null;
-    const vol = tv.type === "android" || tv.atv_paired
+    const vol = (tv.type === "android" && tv.online) || tv.atv_paired
       ? `<span class="volgrp"><button data-c="vol_down" title="Zachter">🔉 −</button><span class="np-volpct">${st.volume >= 0 && st.volume != null ? st.volume + "%" : ""}</span><button data-c="vol_up" title="Harder">🔊 +</button></span>` : "";
     body = `<div class="idlebox"><span class="muted">Er speelt niets.</span>${vol}
       ${l ? `<button class="play" data-act="resume">▶ Verder met ${esc(l.title)}</button>` : ""}
@@ -620,6 +704,8 @@ $("#nowview").addEventListener("click", async (e) => {
     }
     setTimeout(pollTvs, 600); return;
   }
+  const del = e.target.closest(".sch-del");
+  if (del) { await api("/api/schedules/delete", { id: del.dataset.sid }).catch((err) => toast(err.message)); loadSchedules(); return; }
   if (e.target.closest("#g-save")) {
     const box = $("#guidebox");
     const presets = [...box.querySelectorAll(".g-preset:checked")].map((x) => x.value);
@@ -653,6 +739,7 @@ $("#nowview").addEventListener("click", async (e) => {
     }
     case "audio": o.audio = !o.audio; renderNow(true); break;
     case "move": o.move = !o.move; renderNow(true); break;
+    case "skip2": ctl(tv.id, "seek", (st.position || 0) + 120); break;
     case "archive": openArchive({ id: st.item_id, name: (st.title || "").split(" - ")[0], logo: st.logo }); break;
     case "restart": {
       try {
@@ -773,7 +860,7 @@ async function start() {
   if (DESKTOP) document.body.classList.add("desktop");
   $("#pair").classList.add("hidden"); $("#app").classList.remove("hidden");
   api("/api/update").then((u) => { S.update = u; S.updKey = u.message; }).catch(() => {});
-  loadGuide();
+  loadGuide(); loadSchedules(); setInterval(loadSchedules, 20000);
   await pollTvs();
   await loadCats(); loadItems(true);
 }
