@@ -502,6 +502,12 @@ async function pollTvs() {
   clearTimeout(pollTimer);
   try {
     S.tvs = await api("/api/tvs");
+    // gekozen tv's die niet (meer) bestaan weglaten, bijv. "pi" op een server zonder eigen scherm
+    const ids = S.tvs.map((t) => t.id);
+    if (S.tvs.length && !S.targets.every((t) => ids.includes(t))) {
+      S.targets = S.targets.filter((t) => ids.includes(t));
+      if (!S.targets.length) S.targets = [ids[0]];
+    }
     renderTargets();
     renderFooter();
     $("#nowdot").classList.toggle("hidden", !playingTvs().length);
