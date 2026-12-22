@@ -1,0 +1,5 @@
+build_from:
+  aarch64: ghcr.io/home-assistant/aarch64-base:3.24
+  amd64: ghcr.io/home-assistant/amd64-base:3.24
+args:
+  IPTVPI_VERSION: "0.19.0"

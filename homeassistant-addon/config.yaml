@@ -1,0 +1,21 @@
+name: IPTVPi-server
+version: "0.19.0"
+slug: iptvpi
+description: IPTVPi-server zonder eigen scherm – zenderlijsten, tv-gids, terugkijken, planning en bediening van je Android-tv's en pc's.
+url: https://github.com/brillie007/iptvpi/blob/main/HOMEASSISTANT.md
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+host_network: true
+webui: "http://[HOST]:[PORT:8091]/"
+ports:
+  8091/tcp: 8091
+ports_description:
+  8091/tcp: Webinterface en tv-apps (vast, niet wijzigen)
+options:
+  portal_url: "https://iptvpi-portaal.lovable.app"
+schema:
+  portal_url: url
