@@ -1,0 +1,58 @@
+play_channel:
+  target:
+    entity:
+      integration: iptvpi
+      domain: media_player
+  fields:
+    channel:
+      required: true
+      example: "NPO 1"
+      selector:
+        text:
+    from_start:
+      default: false
+      selector:
+        boolean:
+
+schedule:
+  target:
+    entity:
+      integration: iptvpi
+      domain: media_player
+  fields:
+    channel:
+      required: true
+      example: "RTL 4"
+      selector:
+        text:
+    title:
+      example: "Journaal"
+      selector:
+        text:
+    at:
+      example: "20:00"
+      selector:
+        text:
+
+cancel_schedule:
+  fields:
+    schedule_id:
+      example: "all"
+      selector:
+        text:
+
+refresh:
+
+guide:
+  fields:
+    channel:
+      required: true
+      example: "NPO 1"
+      selector:
+        text:
+    limit:
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50

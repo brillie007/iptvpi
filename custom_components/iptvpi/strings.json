@@ -1,0 +1,116 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "IPTVPi",
+        "description": "Enter the address of your IPTVPi (the Pi or the Home Assistant add-on) and the 6-digit key. The key is shown on the TV under Settings, or in the add-on log.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "key": "Key (6 digits)"
+        },
+        "data_description": {
+          "host": "E.g. 192.168.1.50, or 127.0.0.1 for the add-on on this Home Assistant"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-pair",
+        "description": "The IPTVPi pairing expired. Enter the key again.",
+        "data": {
+          "key": "Key (6 digits)"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid key",
+      "cannot_connect": "Cannot connect. Is the address right and IPTVPi running?"
+    },
+    "abort": {
+      "already_configured": "This IPTVPi is already configured",
+      "reauth_successful": "Re-paired"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "now_playing": {
+        "name": "Now playing"
+      },
+      "schedules": {
+        "name": "Scheduled switches"
+      },
+      "channels_updated": {
+        "name": "Channel list updated"
+      },
+      "guide_updated": {
+        "name": "TV guide updated"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh channels and guide"
+      }
+    }
+  },
+  "services": {
+    "play_channel": {
+      "name": "Play channel",
+      "description": "Start a channel on the selected TVs.",
+      "fields": {
+        "channel": {
+          "name": "Channel",
+          "description": "Channel name (or item id)."
+        },
+        "from_start": {
+          "name": "From the start",
+          "description": "Play the current programme from the start (catch-up channels only)."
+        }
+      }
+    },
+    "schedule": {
+      "name": "Schedule switch",
+      "description": "Switch the TV to a programme when it starts. Without title or time: the next programme.",
+      "fields": {
+        "channel": {
+          "name": "Channel",
+          "description": "Channel name."
+        },
+        "title": {
+          "name": "Programme",
+          "description": "(Part of) the title; the next programme with that title."
+        },
+        "at": {
+          "name": "Time",
+          "description": "E.g. 20:00 or 2026-12-24 20:30."
+        }
+      }
+    },
+    "cancel_schedule": {
+      "name": "Cancel schedule",
+      "description": "Cancel a scheduled switch (id from the sensor, or 'all').",
+      "fields": {
+        "schedule_id": {
+          "name": "ID",
+          "description": "Id from the schedules sensor, or all."
+        }
+      }
+    },
+    "refresh": {
+      "name": "Refresh",
+      "description": "Reload channel list and TV guide now."
+    },
+    "guide": {
+      "name": "Get TV guide",
+      "description": "Returns upcoming programmes of a channel.",
+      "fields": {
+        "channel": {
+          "name": "Channel",
+          "description": "Channel name."
+        },
+        "limit": {
+          "name": "Count",
+          "description": "How many programmes."
+        }
+      }
+    }
+  }
+}

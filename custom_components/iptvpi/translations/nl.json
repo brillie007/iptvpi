@@ -1,0 +1,116 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "IPTVPi",
+        "description": "Vul het adres van je IPTVPi in (de Pi of de Home Assistant-add-on) en de 6-cijferige sleutel. De sleutel staat op de tv onder Instellingen, of in het add-on-logboek.",
+        "data": {
+          "host": "Adres",
+          "port": "Poort",
+          "key": "Sleutel (6 cijfers)"
+        },
+        "data_description": {
+          "host": "Bijv. 192.168.1.50, of 127.0.0.1 voor de add-on op deze Home Assistant"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw koppelen",
+        "description": "De koppeling met IPTVPi is verlopen. Vul de sleutel opnieuw in.",
+        "data": {
+          "key": "Sleutel (6 cijfers)"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Onjuiste sleutel",
+      "cannot_connect": "Kan geen verbinding maken. Klopt het adres en draait IPTVPi?"
+    },
+    "abort": {
+      "already_configured": "Deze IPTVPi is al gekoppeld",
+      "reauth_successful": "Opnieuw gekoppeld"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "now_playing": {
+        "name": "Nu op"
+      },
+      "schedules": {
+        "name": "Gepland overschakelen"
+      },
+      "channels_updated": {
+        "name": "Zenderlijst opgehaald"
+      },
+      "guide_updated": {
+        "name": "Tv-gids opgehaald"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Zenderlijst en gids verversen"
+      }
+    }
+  },
+  "services": {
+    "play_channel": {
+      "name": "Zender afspelen",
+      "description": "Start een zender op de gekozen tv's.",
+      "fields": {
+        "channel": {
+          "name": "Zender",
+          "description": "Naam van de zender (of het item-id)."
+        },
+        "from_start": {
+          "name": "Vanaf het begin",
+          "description": "Het huidige programma vanaf het begin (alleen bij zenders met terugkijken)."
+        }
+      }
+    },
+    "schedule": {
+      "name": "Overschakelen plannen",
+      "description": "Schakel de tv automatisch naar een programma als het begint. Zonder titel of tijd: het volgende programma.",
+      "fields": {
+        "channel": {
+          "name": "Zender",
+          "description": "Naam van de zender."
+        },
+        "title": {
+          "name": "Programma",
+          "description": "(Deel van) de titel; het eerstvolgende programma met die titel."
+        },
+        "at": {
+          "name": "Tijdstip",
+          "description": "Bijv. 20:00 of 2026-12-24 20:30; het programma dat dan loopt of begint."
+        }
+      }
+    },
+    "cancel_schedule": {
+      "name": "Planning annuleren",
+      "description": "Gepland overschakelen annuleren (id uit de sensor, of 'all' voor alles).",
+      "fields": {
+        "schedule_id": {
+          "name": "ID",
+          "description": "Id uit de sensor 'Gepland overschakelen', of all."
+        }
+      }
+    },
+    "refresh": {
+      "name": "Verversen",
+      "description": "Zenderlijst en tv-gids nu opnieuw ophalen."
+    },
+    "guide": {
+      "name": "Tv-gids opvragen",
+      "description": "Geeft de komende programma's van een zender terug.",
+      "fields": {
+        "channel": {
+          "name": "Zender",
+          "description": "Naam van de zender."
+        },
+        "limit": {
+          "name": "Aantal",
+          "description": "Hoeveel programma's."
+        }
+      }
+    }
+  }
+}

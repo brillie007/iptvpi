@@ -1,0 +1,12 @@
+{
+  "domain": "iptvpi",
+  "name": "IPTVPi",
+  "codeowners": ["@brillie007"],
+  "config_flow": true,
+  "documentation": "https://github.com/brillie007/iptvpi/blob/main/HOMEASSISTANT.md",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/brillie007/iptvpi/issues",
+  "requirements": [],
+  "version": "0.19.0"
+}
