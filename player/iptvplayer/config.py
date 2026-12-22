@@ -20,6 +20,8 @@ LISTEN_PORT = int(os.environ.get("IPTV_LISTEN_PORT", "8080"))
 REMOTE_ENABLED = os.environ.get("IPTV_REMOTE", "1").lower() not in ("0", "uit", "off", "no", "false")
 REMOTE_HOST = os.environ.get("IPTV_REMOTE_HOST", "0.0.0.0")
 REMOTE_PORT = int(os.environ.get("IPTV_REMOTE_PORT", "8091"))
+# Zonder eigen scherm (bijv. als Home Assistant-add-on): geen "Woonkamer"-tv, alleen Android-tv's en pc's
+HEADLESS = os.environ.get("IPTV_HEADLESS", "0").lower() in ("1", "aan", "on", "yes", "true")
 MPV_BIN = os.environ.get("IPTV_MPV_BIN", "mpv")
 MPV_CONFIG_DIR = os.environ.get("IPTV_MPV_CONFIG_DIR", str(Path(__file__).resolve().parent.parent / "mpv"))
 PORTAL_POLL_SECONDS = int(os.environ.get("IPTV_PORTAL_POLL", "60"))

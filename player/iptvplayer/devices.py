@@ -24,7 +24,10 @@ player = None                     # wordt door server.py gezet
 
 def _tvs(state):
     tvs = state.setdefault("tvs", {})
-    tvs.setdefault(PI, {"name": "Woonkamer", "type": "pi"})
+    if config.HEADLESS:
+        tvs.pop(PI, None)
+    else:
+        tvs.setdefault(PI, {"name": "Woonkamer", "type": "pi"})
     return tvs
 
 
@@ -228,6 +231,8 @@ def tv_for_ip(ip):
         for tv_id, tv in _tvs(config.load_state()).items():
             if tv_id != PI and tv.get("ip") == ip:
                 return tv_id
+    if config.HEADLESS:
+        raise ValueError("Deze tv is (nog) niet bekend bij de server")
     return PI
 
 

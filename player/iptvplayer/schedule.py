@@ -33,7 +33,11 @@ def add(item_id, start, stop, title, targets):
     start, stop = int(start), int(stop or 0)
     if start < time.time() - 60:
         raise ValueError("Deze uitzending is al begonnen")
-    targets = [t for t in (targets or []) if isinstance(t, str)] or [devices.PI]
+    targets = [t for t in (targets or []) if isinstance(t, str)]
+    if not targets:
+        if config.HEADLESS:
+            raise ValueError("Kies minstens één tv")
+        targets = [devices.PI]
     with _lock:
         state = config.load_state()
         items = _all(state)
