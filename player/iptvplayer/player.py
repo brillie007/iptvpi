@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 
-from . import catalog, config
+from . import vpn, catalog, config
 
 log = logging.getLogger("player")
 
@@ -214,6 +214,7 @@ class Player:
         item = catalog.get_item(item_id)
         if not item:
             raise ValueError("Onbekend item")
+        vpn.guard()
         src = catalog.get_source(item["source_id"])
         stream = src.resolve(item, episode)
         if episode and episode.get("archive"):

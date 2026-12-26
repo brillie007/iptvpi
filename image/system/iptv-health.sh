@@ -27,4 +27,8 @@ else
 		systemctl restart NetworkManager.service
 	fi
 fi
+# VPN-onderdeel (sinds 0.20.0) aanzetten op Pi's die het via een update kregen
+if [ -f /etc/systemd/system/iptv-vpn.path ] && ! systemctl is-enabled --quiet iptv-vpn.path; then
+	systemctl enable --now iptv-vpn.path
+fi
 exit 0

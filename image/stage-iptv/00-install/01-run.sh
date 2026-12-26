@@ -13,7 +13,7 @@ find "${ROOTFS_DIR}/opt/iptv-player" -name __pycache__ -prune -exec rm -rf {} +
 
 echo "== Beheerscripts en services"
 install -m 755 "$F"/image/system/iptv-*.sh "${ROOTFS_DIR}/usr/local/sbin/"
-install -m 644 "$F"/image/system/*.service "$F"/image/system/*.timer "${ROOTFS_DIR}/etc/systemd/system/"
+install -m 644 "$F"/image/system/*.service "$F"/image/system/*.timer "$F"/image/system/*.path "${ROOTFS_DIR}/etc/systemd/system/"
 install -m 644 "$F/deploy/iptv-kiosk.service" "$F/deploy/iptv-cec.service" "${ROOTFS_DIR}/etc/systemd/system/"
 install -m 644 "$F/deploy/iptv-player.service" "${ROOTFS_DIR}/etc/systemd/system/iptv-player.service"
 
@@ -70,7 +70,7 @@ sed -i "s/@BUID@/${BUID}/" /etc/systemd/system/iptv-connect.service
 touch /var/lib/systemd/linger/beheer
 systemctl --global enable rpi-connect.service 2>/dev/null || true
 systemctl enable iptv-firstboot.service iptv-player.service iptv-kiosk.service iptv-cec.service \
-	iptv-update.timer iptv-update.path iptv-health.timer iptv-connect.service
+	iptv-update.timer iptv-update.path iptv-vpn.path iptv-health.timer iptv-connect.service
 systemctl disable getty@tty1.service || true
 systemctl set-default graphical.target
 # SSH staat uit; aanzetten kan via iptv-config.txt

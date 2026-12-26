@@ -1,0 +1,7 @@
+[Unit]
+Description=IPTVPi VPN (WireGuard via NetworkManager) toepassen
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/iptv-vpn.sh

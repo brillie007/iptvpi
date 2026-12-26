@@ -15,7 +15,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import catalog, config, devices, epg, net, portal, schedule
+from . import vpn, catalog, config, devices, epg, net, portal, schedule
 from .net import FetchError
 from .player import Player
 
@@ -82,7 +82,7 @@ def api_status():
                     for s in catalog.current_source_cfgs()],
         "sync": catalog.status, "settings": state["settings"], "player": player.status(),
         "time": int(time.time()), "version": portal.VERSION, "connect": connect_status(),
-        "remote": remote_info(), "update": update_status(),
+        "remote": remote_info(), "update": update_status(), "vpn": vpn.status(),
     }
 
 
@@ -178,6 +178,8 @@ class Handler(BaseHTTPRequestHandler):
                         only_epg=q.get("all") != "1"))
                 if path == "/api/refresh":
                     return self._json(catalog.refresh_info())
+                if path == "/api/vpn":
+                    return self._json(vpn.status(with_ip=q.get("ip") == "1"))
                 if path == "/api/series":
                     return self._json(catalog.series_info(q["id"]))
                 if path == "/api/item":
@@ -269,6 +271,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": True})
                 if path == "/api/favorite":
                     return self._json({"fav": catalog.toggle_favorite(b["item_id"])})
+                if path == "/api/vpn":
+                    return self._json(vpn.update(b))
                 if path == "/api/refresh":
                     if b.get("sources_hours") is not None or b.get("epg_hours") is not None:
                         catalog.set_refresh_hours(b.get("sources_hours"), b.get("epg_hours"))
@@ -470,6 +474,7 @@ def serve_remote():
 
 def serve():
     schedule.start()
+    vpn.watch(lambda: player.status().get("playing") and player.stop())
     if config.REMOTE_ENABLED:
         threading.Thread(target=serve_remote, daemon=True, name="remote").start()
     srv = ThreadingHTTPServer((config.LISTEN_HOST, config.LISTEN_PORT), Handler)

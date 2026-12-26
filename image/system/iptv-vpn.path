@@ -1,0 +1,9 @@
+[Unit]
+Description=IPTVPi VPN toepassen als de app daarom vraagt
+
+[Path]
+PathExists=/var/lib/iptv-player/vpn-apply
+Unit=iptv-vpn.service
+
+[Install]
+WantedBy=multi-user.target
