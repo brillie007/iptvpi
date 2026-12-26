@@ -561,7 +561,7 @@ const OPEN = {};   // per tv: welke panelen openstaan
 let nowKey = "";
 
 function renderNow(force) {
-  const key = JSON.stringify(S.guide || {}) + JSON.stringify(S.schedules || []) + JSON.stringify(S.schedLog || []) + JSON.stringify(S.refresh || {}) + JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
+  const key = JSON.stringify(S.guide || {}) + JSON.stringify(S.schedules || []) + JSON.stringify(S.schedLog || []) + JSON.stringify(S.refresh || {}) + JSON.stringify(S.vpn || {}) + JSON.stringify(S.tvs.map((t) => [t.id, t.name, t.online, t.standby, t.atv_paired, t.app_version, t.update, t.wol, S.tvs.filter((x) => x.online).length, t.status?.playing, t.status?.item_id, t.status?.title,
     (t.status?.tracks || []).map((x) => x.id + x.type).join(), t.status?.sub_delay != null, OPEN[t.id]])) + S.updKey;
   const editing = document.activeElement && $("#nowview").contains(document.activeElement) &&
     ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range";
@@ -573,7 +573,7 @@ function renderNow(force) {
       S.tvs.map(tvCardHtml).join("") +
       `<p class="muted hint">Nog een tv toevoegen? Installeer de IPTVPi-app op een Android-tv (Downloader → <b>${esc(location.host)}/apk</b>), open hem en koppel met dezelfde sleutel. Hij verschijnt dan hier.` +
       (DESKTOP ? "" : ` Op een Windows-pc: <a href="/exe">download IPTVPi voor Windows</a> (speelt af zonder VLC).`) + `</p>` +
-      schedulesHtml() + refreshHtml(S.refresh) + updateHtml(S.update) + guideHtml(S.guide);
+      schedulesHtml() + refreshHtml(S.refresh) + vpnHtml(S.vpn) + updateHtml(S.update) + guideHtml(S.guide);
   }
   S.tvs.forEach(updateCard);
 }
