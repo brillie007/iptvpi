@@ -297,3 +297,7 @@ main.guidemode { display: flex; flex-direction: column; overflow: hidden; }
 .hdrbtn { flex: none; white-space: nowrap; }
 @media (max-width: 700px) { .hdrbtn { padding: 8px 12px; } .hdrtxt { display: none; } .tgrow.tgruler { height: 30px; } }
 .mbox .acts .badge { align-self: center; }
+label.btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); background: #1d212a; color: var(--text); cursor: pointer; font-size: 14px; }
+label.btn:hover { border-color: var(--accent); }
+button.mini { padding: 2px 8px; font-size: 13px; }
+#vpnbox .grid2 .inline { flex-wrap: wrap; }

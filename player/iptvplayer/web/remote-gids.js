@@ -206,4 +206,69 @@ $("#nowview").addEventListener("change", async (e) => {
 });
 $("#side-refresh")?.addEventListener("click", refreshNow);
 
+/* ---------- VPN (Proton VPN / WireGuard) op de Pi ---------- */
+S.vpn = null;
+async function loadVpn(ip) {
+  try {
+    const v = await api(`/api/vpn${ip || !S.vpn?.public ? "?ip=1" : ""}`);
+    if (!v.public && S.vpn?.public && v.connected === S.vpn.connected) v.public = S.vpn.public;   // laatst bekende adres houden
+    S.vpn = v; if (S.kind === "now") renderNow();
+  } catch { /* oude Pi */ }
+}
+function vpnHtml(v) {
+  if (!v) return "";
+  const head = '<div class="tvhead"><b>🔒 VPN</b><span class="muted">Proton VPN of een andere WireGuard-VPN</span></div>';
+  if (!v.available) return `<section class="tvcard" id="vpnbox">${head}<p class="muted">${esc(v.reason || "Niet beschikbaar")}</p></section>`;
+  const res = v.result || {};
+  const state = !v.enabled ? '<span class="muted">Uit</span>' : v.pending ? "⏳ Bezig met verbinden…"
+    : v.connected ? '<b style="color:#3fb950">● Verbonden</b>' : `<b style="color:#e5534b">● Niet verbonden</b>${res.message && !res.ok ? ` <span class="muted">— ${esc(res.message)}</span>` : ""}`;
+  const pub = v.public ? `${esc(v.public.ip || "")}${v.public.city ? ` · ${esc(v.public.city)}` : ""}${v.public.country ? ` (${esc(v.public.country)})` : ""}${v.public.org ? ` · ${esc(v.public.org)}` : ""}` : '<span class="muted">…</span>';
+  const file = '<label class="btn">📄 WireGuard-bestand kiezen<input type="file" id="vpn-file" accept=".conf,text/plain" hidden></label>';
+  if (!v.configured) {
+    return `<section class="tvcard" id="vpnbox">${head}
+      <p>Laat de Pi via Proton VPN streamen. Je thuisnetwerk (deze bediening, je tv's) blijft gewoon werken.</p>
+      <ol class="muted" style="margin:6px 0 10px 18px;padding:0">
+        <li>Log in op <b>account.protonvpn.com</b> → <b>Downloads</b> → <b>WireGuard-configuratie</b>.</li>
+        <li>Platform <b>Linux</b>, kies een server (bijv. in Nederland) en klik <b>Create</b> → <b>Download</b>.</li>
+        <li>Kies dat <b>.conf</b>-bestand hier.</li></ol>
+      <div class="acts">${file}</div></section>`;
+  }
+  return `<section class="tvcard" id="vpnbox">${head}<div class="grid2">
+    <label>Status</label><div class="inline">${state}</div>
+    <label>Server</label><div class="inline">${esc(v.name || v.endpoint || "")}${v.name && v.endpoint ? ` <span class="muted">${esc(v.endpoint)}</span>` : ""}</div>
+    <label>Pi op internet</label><div class="inline">${pub} <button class="mini" id="vpn-ip" title="Opnieuw controleren">⟳</button></div>
+    <label>VPN</label><div class="inline"><button class="${v.enabled ? "" : "play"}" id="vpn-toggle">${v.enabled ? "Uitzetten" : "Aanzetten"}</button></div>
+    <label>Alleen via VPN</label><div class="inline"><label class="inline"><input type="checkbox" id="vpn-req" ${v.required ? "checked" : ""}>
+      Niet kijken als de VPN niet verbonden is</label></div>
+    <label>Bestand</label><div class="inline">${file}<button id="vpn-del">Verwijderen</button></div>
+  </div><p class="muted" style="margin-top:8px">Dit geldt voor wat de Pi zelf afspeelt. Je Android-tv's en de pc halen hun streams zelf op;
+    zet daar de Proton VPN-app op als je die ook via de VPN wilt.</p></section>`;
+}
+async function vpnPost(body, msg) {
+  try {
+    S.vpn = await api("/api/vpn", body); if (S.kind === "now") renderNow(true);
+    if (msg) toast(msg, 4000);
+    // de root-helper heeft een paar seconden nodig
+    for (let i = 0; i < 12 && S.vpn.pending !== false; i++) await new Promise((r) => setTimeout(r, 2500)), await loadVpn();
+    if (body.config || body.enabled) {
+      await new Promise((r) => setTimeout(r, 3000)); await loadVpn(true);
+      toast(S.vpn.connected ? "🔒 VPN verbonden" : `⚠ VPN niet verbonden${S.vpn.result?.message ? ": " + S.vpn.result.message : ""}`, 6000);
+    } else await loadVpn(true);
+  } catch (e) { toast(e.message, 6000); }
+}
+$("#nowview").addEventListener("change", (e) => {
+  if (e.target.id === "vpn-req") vpnPost({ required: e.target.checked }, e.target.checked ? "Kijken alleen nog via de VPN" : "Kijken mag ook zonder VPN");
+  if (e.target.id === "vpn-file" && e.target.files[0]) {
+    const f = e.target.files[0];
+    if (f.size > 20000) { toast("Dit is geen WireGuard-bestand", 4000); return; }
+    f.text().then((t) => vpnPost({ config: t }, "Bestand opgeslagen, VPN wordt verbonden…"));
+  }
+});
+$("#nowview").addEventListener("click", (e) => {
+  if (e.target.closest("#vpn-toggle")) vpnPost({ enabled: !S.vpn.enabled }, S.vpn.enabled ? "VPN wordt uitgezet…" : "VPN wordt verbonden…");
+  else if (e.target.closest("#vpn-ip")) loadVpn(true);
+  else if (e.target.closest("#vpn-del") && confirm("WireGuard-bestand verwijderen en VPN uitzetten?")) vpnPost({ remove: true }, "VPN verwijderd");
+});
+loadVpn(true); setInterval(() => { if (S.kind === "now") loadVpn(); }, 15000);
+
 start();
