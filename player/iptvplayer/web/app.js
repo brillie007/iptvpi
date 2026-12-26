@@ -232,6 +232,7 @@ function renderSettings() {
     { label: "Grootte ondertitels", value: String(s.subtitle_size), action: "subsize" },
     { label: "Bediening via pc", value: st.remote ? `Open ${st.remote.url || st.remote.host_url} in Edge of Chrome — sleutel ${st.device_key}` : "Uit (zet PC_BEDIENING=aan in iptv-config.txt)" },
     { label: "Raspberry Pi Connect", value: connectText(st.connect) },
+    { label: "VPN", value: vpnText(st.vpn) },
     { label: "Versie", value: st.version },
     { label: "Updates", value: updateText(st.update), action: "update" },
   ];
@@ -240,6 +241,13 @@ function renderSettings() {
   $("#items").innerHTML = rows.map((r, i) => `<div class="row set ${i === S.itemIdx ? "sel" : ""}"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join("");
   $("#detail").innerHTML = `<h2>Hoe koppelen?</h2><p class="muted">Ga naar het portaal, log in met Device ID en sleutel en voeg daar je playlists toe.
     Wijzigingen komen binnen een minuut op de tv. Ondertitel-instellingen uit het portaal gaan voor op wat je hier kiest.</p>`;
+}
+function vpnText(v) {
+  if (!v || !v.available) return "Niet beschikbaar";
+  if (!v.configured) return "Niet ingesteld — instellen via de webinterface (Nu bezig → VPN)";
+  if (!v.enabled) return "Uit";
+  const srv = v.name || v.endpoint || "";
+  return (v.connected ? `Verbonden met ${srv}` : v.pending ? "Bezig met verbinden…" : `Niet verbonden (${srv})`) + (v.required ? " · alleen kijken via VPN" : "");
 }
 function updateText(u) {
   if (!u) return "";
